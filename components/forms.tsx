@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { addHistory, addMember, addOrder } from "@/app/actions";
+import { addHistory, addMember, addOrder, chargeMemberDeposit, loadMemberDeposit, recordAdjustment } from "@/app/actions";
+import { ADJUSTMENT_TYPES } from "@/lib/ledger-labels";
 import { feeOf, nextStatuses, PAY_METHOD_LABEL, STATUS_LABEL } from "@/lib/order-rules";
 import type { ActionState, Member, Order, OrderStatus, PayMethod } from "@/lib/types";
 import { won } from "./format";
@@ -92,6 +93,29 @@ export function OrderForm({ members, onDone }: { members: Member[]; onDone: (mes
   const stored = depositNumber + totalNumber;
   const preview = valid && stored > 0 ? feeOf(stored) : null;
 
+  // 구매자의 예치금 잔액 (ledger_balances). 구매자를 바꾸면 다시 불러온다. 다른 구매자의 값이면 불러오는 중으로 본다
+  const [loaded, setLoaded] = useState<{ buyerId: number; balance: number | null } | null>(null);
+  useEffect(() => {
+    if (!buyerId) return;
+    let alive = true;
+    loadMemberDeposit(buyerId).then((r) => {
+      if (alive) setLoaded({ buyerId, balance: r.ok ? (r.account?.balance ?? 0) : null });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [buyerId]);
+  const balance = loaded?.buyerId === buyerId ? loaded.balance : undefined; // undefined: 불러오는 중, null: 실패
+  const overBalance = typeof balance === "number" && depositNumber > balance;
+  const depositHint =
+    balance === undefined
+      ? "예치금 잔액을 불러오는 중…"
+      : balance === null
+        ? "예치금 잔액을 불러오지 못했어요. 주문 생성 때 원장이 확인해요."
+        : overBalance
+          ? `예치금 잔액(${won(balance)})보다 많아요.`
+          : `사용 가능 ${won(balance)}. 주문을 만들 때 이 금액만큼 예치금이 예약돼요.`;
+
   if (members.length < 2) return <Empty>주문하려면 회원이 2명 이상 필요합니다. member 칸에서 먼저 추가하세요.</Empty>;
 
   return (
@@ -127,13 +151,19 @@ export function OrderForm({ members, onDone }: { members: Member[]; onDone: (mes
           </select>
         </Field>
       </div>
-      <Field label="예치금 사용 (원)" htmlFor="o-deposit" hint="지금은 주문에 저장만 해요 (잔액 확인·원장 반영 없음).">
+      <Field
+        label="예치금 사용 (원)"
+        htmlFor="o-deposit"
+        hint={<span className={overBalance ? "font-bold text-nb-ink underline decoration-nb-red decoration-[3px]" : undefined}>{depositHint}</span>}
+      >
         <input
           id="o-deposit"
           name="depositAmount"
           type="number"
           min={0}
+          max={typeof balance === "number" ? balance : undefined}
           step={1}
+          aria-invalid={overBalance || undefined}
           value={deposit}
           onChange={(e) => setDeposit(e.target.value)}
           className="nb-field font-mono"
@@ -176,6 +206,73 @@ export function OrderForm({ members, onDone }: { members: Member[]; onDone: (mes
       <ErrorMessage state={state} />
       <Submit pending={pending} color="bg-nb-pink">
         주문 생성
+      </Submit>
+    </form>
+  );
+}
+
+/**
+ * 회원 예치금 충전 (회원 상세 모달용). requestId 는 원장의 중복 방지 키:
+ * 같은 제출을 다시 보내도 한 번만 기록되고, 성공하면 다음 충전을 위해 새로 만든다.
+ */
+export function DepositChargeForm({ memberId, onDone }: { memberId: number; onDone: (message: string) => void }) {
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const handleDone = (message: string) => {
+    setRequestId(crypto.randomUUID());
+    onDone(message);
+  };
+  const { state, formAction, pending } = useFormAction(chargeMemberDeposit, handleDone);
+  return (
+    <form action={formAction} className="flex flex-col gap-3">
+      <input type="hidden" name="memberId" value={memberId} />
+      <input type="hidden" name="requestId" value={requestId} />
+      <Field label="충전 금액 (원)" htmlFor="d-amount" hint="보통예금으로 입금된 돈을 회원 예치금으로 넣어요.">
+        <input id="d-amount" name="amount" type="number" min={1} step={1} required defaultValue={10000} className="nb-field font-mono" />
+      </Field>
+      <ErrorMessage state={state} />
+      <Submit pending={pending} color="bg-nb-lime">
+        예치금 충전
+      </Submit>
+    </form>
+  );
+}
+
+/**
+ * 결산 정리 분개 (결산 정리 분개 모달). 종류가 차변·대변 계정을 정한다 (backend ADJUSTING_ENTRY).
+ * requestId 는 원장의 중복 방지 키: 같은 제출을 다시 보내도 한 번만 기록되고, 성공하면 새로 만든다.
+ */
+export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }) {
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [type, setType] = useState<string>(ADJUSTMENT_TYPES[0].value);
+  const selected = ADJUSTMENT_TYPES.find((t) => t.value === type) ?? ADJUSTMENT_TYPES[0];
+  const handleDone = (message: string) => {
+    setRequestId(crypto.randomUUID());
+    onDone(message);
+  };
+  const { state, formAction, pending } = useFormAction(recordAdjustment, handleDone);
+  return (
+    <form action={formAction} className="flex flex-col gap-3">
+      <input type="hidden" name="requestId" value={requestId} />
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="종류" htmlFor="a-type" hint={`${selected.hint}. 차변 ${selected.debit} / 대변 ${selected.credit}`}>
+          <select id="a-type" name="adjustmentType" className="nb-field" value={type} onChange={(e) => setType(e.target.value)}>
+            {ADJUSTMENT_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="금액 (원)" htmlFor="a-amount">
+          <input id="a-amount" name="amount" type="number" min={1} step={1} required className="nb-field font-mono" />
+        </Field>
+      </div>
+      <Field label="메모 (선택)" htmlFor="a-memo">
+        <input id="a-memo" name="memo" type="text" maxLength={200} placeholder="예: 12월 PG 수수료 미지급분" className="nb-field" />
+      </Field>
+      <ErrorMessage state={state} />
+      <Submit pending={pending} color="bg-nb-yellow">
+        정리 분개 기록
       </Submit>
     </form>
   );

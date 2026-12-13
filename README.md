@@ -1,6 +1,6 @@
 # board
 
-`ledger-system/dashboard` 를 옮겨 온 로컬 개발용 Next.js 칸반 보드입니다. 디자인(네오브루탈리즘, 5칸 구성)은 그대로이고, 지금은 `member`·`orders`·`order_histories` 칸이 [backend](../backend)(api.ledger.com)에 연결돼 있습니다.
+`ledger-system/dashboard` 를 옮겨 온 로컬 개발용 Next.js 칸반 보드입니다. 디자인(네오브루탈리즘, 5칸 구성)은 그대로이고, 5칸과 결산 버튼이 모두 [backend](../backend)(api.ledger.com)에 연결돼 있습니다.
 
 ```bash
 # backend 먼저 (http://localhost:8080)
@@ -15,27 +15,36 @@ npm run dev   # http://localhost:3000
   - 목록: `GET /api/v1/members?page=0&size=100` (최근 가입 순, 최대 100건 표시)
   - 추가(칸 이름 옆 `+`): 이메일로 `POST /api/v1/members/join`. 중복 이메일(`409`)·검증 실패(`400`) 메시지는 backend 응답 그대로 보여줍니다.
   - 카드를 누르면 회원 상세(id·email·created_at·updated_at)를 보여줍니다.
-  - 회원 상세에는 그 회원이 구매한 주문·판매한 주문도 보여줍니다 (보드가 불러온 주문 안에서).
+  - 회원 상세에는 예치금 잔액(`GET /api/v1/ledger/accounts/members/{id}`, 누르면 계정 모달)과 예치금 충전 폼, 그 회원이 구매한 주문·판매한 주문을 보여줍니다 (보드가 불러온 주문 안에서).
+  - 예치금 충전: `POST /api/v1/ledger/transactions` (`DEPOSIT_CHARGED`). 모달을 열 때 만든 요청 id 를 `eventId` 로 보내므로 같은 제출이 두 번 가도 한 번만 기록됩니다.
+  - 원장 기능 전에 가입한 회원은 예치금 계정이 없어 `0원 (예치금 계정 없음)` 으로 보이고, 처음 충전할 때 계정이 생깁니다.
 - orders 칸
   - 목록: `GET /api/v1/admin/orders?page=0&size=100` (최근 주문 순)
-  - 추가(`+`): 구매자·판매자·결제수단·결제 금액·예치금을 골라 `POST /api/v1/orders` (`X-Member-Id` = 구매자). 수수료 10%와 판매자 정산금을 미리 보여줍니다. 예치금은 backend 가 저장만 합니다.
-  - 카드를 누르면 주문 상세(금액 내역, 변경 이력 타임라인)와 그 자리에서 상태를 바꾸는 폼을 보여줍니다.
+  - 추가(`+`): 구매자·판매자·결제수단·결제 금액·예치금을 골라 `POST /api/v1/orders` (`X-Member-Id` = 구매자). 수수료 10%와 판매자 정산금을 미리 보여줍니다. 구매자의 예치금 잔액을 보여 주고, 잔액보다 많이 쓰면 경고합니다 (최종 판단은 backend: 부족하면 `409`, 주문도 만들어지지 않음).
+  - 카드를 누르면 주문 상세(금액 내역, 변경 이력 타임라인, 그 주문의 분개)와 그 자리에서 상태를 바꾸는 폼을 보여줍니다.
 - order_histories 칸 (= 주문 상태 변경)
   - 목록: `GET /api/v1/admin/orders/histories?page=0&size=100` (최신 순)
   - 추가(`+`): 주문과 바꿀 상태를 고르면 `POST /api/v1/orders/{orderNo}/status`. 상태 선택지는 전이표(`lib/order-rules.ts`)로 거르고, 그 전이의 주체(구매자/판매자)를 `X-Member-Id` 로 보냅니다. 최종 판단은 backend 가 하며, 거절(`403`/`409` 등) 메시지는 그대로 보여줍니다.
-  - 카드를 누르면 이력 상세와 해당 주문으로 가는 링크를 보여줍니다.
+  - 카드를 누르면 이력 상세와 해당 주문, 그 이력으로 기록된 원장 거래를 보여줍니다.
   - 주문 API 가 없는 backend 에 붙으면 이 두 칸만 오류로 표시하고 member 칸은 그대로 보여줍니다.
-- 아직 옮기지 않은 것 (backend 에 API 가 생기면 연결)
-  - `ledger_transactions`, `ledger_entries` 칸은 자리만 있고 `준비 중` 으로 표시합니다.
-  - 제목 오른쪽 결산 버튼 4개는 비활성입니다.
-  - 회원 상세의 예치금·예치금 충전, 주문·이력 상세의 분개.
+- ledger_transactions · ledger_entries 칸 (읽기 전용, `자동`)
+  - 목록: `GET /api/v1/ledger/transactions?page=0&size=100` (최근 거래 순). 분개는 거래 응답에 들어 있어 entries 칸은 그 거래들의 분개를 펼쳐 보여줍니다.
+  - 기록은 backend 가 합니다: 예치금 충전, 주문 생성(예치금 예약), 결제완료·취소·구매확정, 결산 정리 분개.
+  - 거래·분개·계정을 누르면 상세를 보여줍니다. 계정 모달은 잔액(`GET /api/v1/ledger/accounts/{id}`)과 계정별 원장(`…/entries`, 최근 50건)을 그때 불러옵니다.
+  - 원장 API 가 없는 backend 에 붙으면 이 두 칸만 오류로 표시합니다.
+- 제목 오른쪽 결산 버튼
+  - 시산표 작성 / 수정 후 시산표 작성: `GET /api/v1/ledger/trial-balance?adjusted=false|true`. 차변·대변 합계와 잔액, 균형 여부, 수정 후에는 정리 분개로 바뀐 계정을 표시합니다.
+  - 결산 정리 분개: 종류 5가지(미수수익·미지급비용·선급비용·선수수익·대손충당금)와 금액을 `POST /api/v1/ledger/transactions` (`ADJUSTING_ENTRY`) 로 기록하고, 기록한 정리 분개 목록을 보여줍니다.
+  - 재무제표 작성: 수정 후 시산표로 손익계산서와 재무상태표를 계산합니다 (기간 구분 없이 전체).
 
 | 경로 | 내용 |
 |---|---|
 | `app/page.tsx` | 보드 페이지 (Suspense + `connection()` 으로 요청마다 조회) |
-| `app/actions.ts` | Server Action: `addMember`, `addOrder`, `addHistory` |
+| `app/actions.ts` | Server Action: `addMember`, `addOrder`, `addHistory`, `chargeMemberDeposit`, `recordAdjustment`, 모달용 조회(`load*`) |
 | `lib/backend.ts` | backend 호출 (server-only) |
 | `components/KanbanBoard.tsx` | 칸·모달·토스트 |
-| `components/forms.tsx` | 회원 추가, 주문 추가, 주문 상태 변경 폼 |
+| `components/forms.tsx` | 회원 추가, 주문 추가, 주문 상태 변경, 예치금 충전, 결산 정리 분개 폼 |
 | `components/cards.tsx` / `details.tsx` | 칸의 카드 / 카드를 누르면 뜨는 상세 |
 | `lib/order-rules.ts` | 주문 상태 전이표, 상태·결제수단 표시 이름, 수수료 미리보기 |
+| `components/ClosingToolbar.tsx` / `Closing.tsx` | 결산 버튼과 시산표 / 결산 정리 분개, 재무제표 |
+| `lib/ledger-labels.ts` | 원장 이벤트·계정 종류·정리 분개 종류 표시 이름 |
