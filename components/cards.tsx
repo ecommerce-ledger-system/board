@@ -127,6 +127,7 @@ export function TransactionCard({ tx, onOpen }: { tx: LedgerTransaction; onOpen:
       </div>
       <p className="mt-1 truncate font-bold" title={tx.eventType}>
         {eventLabel(tx.eventType)}
+        {tx.reversalOf !== null && <span className="ml-1 font-mono text-xs font-semibold">↩ #{tx.reversalOf}</span>}
       </p>
       <p className="mt-1 truncate font-mono text-xs text-nb-ink/70" title={`${tx.referenceId} · ${tx.eventId}`}>
         {tx.referenceId} · {tx.eventId}

@@ -1,11 +1,20 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { addHistory, addMember, addOrder, chargeMemberDeposit, loadMemberDeposit, recordAdjustment } from "@/app/actions";
-import { ADJUSTMENT_TYPES } from "@/lib/ledger-labels";
+import {
+  addHistory,
+  addMember,
+  addOrder,
+  chargeMemberDeposit,
+  loadMemberDeposit,
+  recordAdjustment,
+  recordSettlement,
+  reverseLedgerTransaction,
+} from "@/app/actions";
+import { ADJUSTMENT_TYPES, SETTLEMENT_METHODS } from "@/lib/ledger-labels";
 import { feeOf, nextStatuses, PAY_METHOD_LABEL, STATUS_LABEL } from "@/lib/order-rules";
 import type { ActionState, Member, Order, OrderStatus, PayMethod } from "@/lib/types";
-import { won } from "./format";
+import { kstDate, won } from "./format";
 import { StatusBadge } from "./StatusBadge";
 
 const INITIAL: ActionState = { ok: false, message: null, seq: 0 };
@@ -245,6 +254,8 @@ export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [type, setType] = useState<string>(ADJUSTMENT_TYPES[0].value);
   const selected = ADJUSTMENT_TYPES.find((t) => t.value === type) ?? ADJUSTMENT_TYPES[0];
+  // 종류를 바꾸면 그 종류의 기본값으로 돌아간다 (미수수익·미지급비용은 켬)
+  const [autoReverse, setAutoReverse] = useState<boolean>(selected.autoReverse);
   const handleDone = (message: string) => {
     setRequestId(crypto.randomUUID());
     onDone(message);
@@ -255,7 +266,16 @@ export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }
       <input type="hidden" name="requestId" value={requestId} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="종류" htmlFor="a-type" hint={`${selected.hint}. 차변 ${selected.debit} / 대변 ${selected.credit}`}>
-          <select id="a-type" name="adjustmentType" className="nb-field" value={type} onChange={(e) => setType(e.target.value)}>
+          <select
+            id="a-type"
+            name="adjustmentType"
+            className="nb-field"
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value);
+              setAutoReverse(ADJUSTMENT_TYPES.find((t) => t.value === e.target.value)?.autoReverse ?? false);
+            }}
+          >
             {ADJUSTMENT_TYPES.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
@@ -270,10 +290,188 @@ export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }
       <Field label="메모 (선택)" htmlFor="a-memo">
         <input id="a-memo" name="memo" type="text" maxLength={200} placeholder="예: 12월 PG 수수료 미지급분" className="nb-field" />
       </Field>
+      <label className="flex items-start gap-2 text-sm font-semibold">
+        <input
+          type="checkbox"
+          name="autoReverse"
+          checked={autoReverse}
+          onChange={(e) => setAutoReverse(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-nb-ink"
+        />
+        <span>
+          다음 달 1일 00:00(한국 시간)에 자동 역분개
+          <span className="block text-xs text-nb-ink/70">
+            다음 달 실제 입금·지급을 평소대로 기록해도 이중으로 잡히지 않게 해요. 주로 미수수익·미지급비용에 써요.
+          </span>
+        </span>
+      </label>
       <ErrorMessage state={state} />
       <Submit pending={pending} color="bg-nb-yellow">
         정리 분개 기록
       </Submit>
+    </form>
+  );
+}
+
+/**
+ * 역분개 (거래 상세 모달용). 차변·대변을 바꾼 같은 금액의 REVERSAL 을 기록한다.
+ * 기준 시각은 한국 시간으로 입력하고, 비우면 지금이다. 마감된 기간이면 backend 가 409 로 거절한다.
+ */
+export function ReverseForm({ transactionId, onDone }: { transactionId: number; onDone: (message: string) => void }) {
+  const { state, formAction, pending } = useFormAction(reverseLedgerTransaction, onDone);
+  return (
+    <form action={formAction} className="flex flex-col gap-3">
+      <input type="hidden" name="transactionId" value={transactionId} />
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="기준 시각 (한국 시간, 선택)" htmlFor="r-at" hint="비우면 지금. 마감된 달은 안 돼요.">
+          <input id="r-at" name="effectiveAt" type="datetime-local" className="nb-field font-mono" />
+        </Field>
+        <Field label="메모 (선택)" htmlFor="r-memo">
+          <input id="r-memo" name="memo" type="text" maxLength={200} placeholder="예: 중복 충전 취소" className="nb-field" />
+        </Field>
+      </div>
+      <ErrorMessage state={state} />
+      <Submit pending={pending} color="bg-nb-orange">
+        역분개
+      </Submit>
+    </form>
+  );
+}
+
+/** 참고용 PG 수수료율 (데모 데이터와 같은 값). 실제 수수료는 PG 정산 내역대로 넣는다 */
+const PG_FEE_RATE: Record<string, number> = { CARD: 0.022, BANK_TRANSFER: 0.01, MOBILE: 0.035 };
+
+/**
+ * PG 정산 입금 (PG 정산 입금 모달). PG 가 결제 대금에서 수수료를 떼고 보낸 돈이 실제로 들어왔을 때 기록한다.
+ * 결제수단 미수금이 정산 대상 금액만큼 줄고, 보통예금에 실입금액, 지급수수료에 수수료가 잡힌다.
+ */
+export function SettlementForm({
+  receivables,
+  onDone,
+}: {
+  /** 결제수단별 미수금 잔액 */
+  receivables: Record<string, number> | null;
+  onDone: (message: string) => void;
+}) {
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [payMethod, setPayMethod] = useState<string>(SETTLEMENT_METHODS[0].value);
+  const [paidOn, setPaidOn] = useState(() => kstDate(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)));
+  const [amount, setAmount] = useState("");
+  const [fee, setFee] = useState("");
+  const handleDone = (message: string) => {
+    setRequestId(crypto.randomUUID());
+    setAmount("");
+    setFee("");
+    onDone(message);
+  };
+  const { state, formAction, pending } = useFormAction(recordSettlement, handleDone);
+  const method = SETTLEMENT_METHODS.find((m) => m.value === payMethod) ?? SETTLEMENT_METHODS[0];
+  const amountN = Number(amount) || 0;
+  const feeN = Number(fee) || 0;
+  const suggested = Math.floor(amountN * PG_FEE_RATE[payMethod]);
+  const balance = receivables?.[payMethod];
+  return (
+    <form action={formAction} className="flex flex-col gap-3">
+      <input type="hidden" name="requestId" value={requestId} />
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="결제수단" htmlFor="s-method" hint={balance === undefined ? undefined : `${method.receivable} 잔액 ${won(balance)}`}>
+          <select id="s-method" name="payMethod" className="nb-field" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
+            {SETTLEMENT_METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="결제일 (정산 대상)" htmlFor="s-paid">
+          <input id="s-paid" name="paidOn" type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="nb-field font-mono" />
+        </Field>
+        <Field label="정산 대상 금액 (수수료 빼기 전)" htmlFor="s-amount">
+          <input
+            id="s-amount"
+            name="amount"
+            type="number"
+            min={1}
+            step={1}
+            required
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="nb-field font-mono"
+          />
+        </Field>
+        <Field
+          label="PG 수수료"
+          htmlFor="s-fee"
+          hint={
+            amountN > 0 ? (
+              <button type="button" onClick={() => setFee(String(suggested))} className="underline">
+                참고 {(PG_FEE_RATE[payMethod] * 100).toFixed(1)}% = {won(suggested)} 넣기
+              </button>
+            ) : (
+              "없으면 0"
+            )
+          }
+        >
+          <input
+            id="s-fee"
+            name="fee"
+            type="number"
+            min={0}
+            step={1}
+            value={fee}
+            onChange={(e) => setFee(e.target.value)}
+            placeholder="0"
+            className="nb-field font-mono"
+          />
+        </Field>
+      </div>
+      <Field label="메모 (선택)" htmlFor="s-memo">
+        <input id="s-memo" name="memo" type="text" maxLength={200} placeholder={`예: PG 정산 입금 (${paidOn} 결제분)`} className="nb-field" />
+      </Field>
+      {amountN > 0 && (
+        <div className="border-[3px] border-nb-ink bg-nb-bg px-3 py-2 text-sm font-semibold">
+          <p>
+            실입금액 <span className="font-mono font-bold">{won(amountN - feeN)}</span>
+          </p>
+          <p className="mt-1 text-xs">
+            차변 보통예금 {won(amountN - feeN)}
+            {feeN > 0 && ` · 지급수수료 ${won(feeN)}`} / 대변 {method.receivable} {won(amountN)}
+          </p>
+          {balance !== undefined && amountN > balance && (
+            <p role="alert" className="mt-1 text-xs font-bold text-nb-ink">
+              ⚠ {method.receivable} 잔액({won(balance)})보다 많아요. 정산 대상 금액을 확인하세요.
+            </p>
+          )}
+        </div>
+      )}
+      <ErrorMessage state={state} />
+      <Submit pending={pending} color="bg-nb-pink">
+        정산 입금 기록
+      </Submit>
+    </form>
+  );
+}
+
+/** 목록 한 줄에서 바로 역분개 (기준 시각은 지금). 누르면 한 번 더 묻는다 */
+export function ReverseButton({ transactionId, onDone }: { transactionId: number; onDone: (message: string) => void }) {
+  const { state, formAction, pending } = useFormAction(reverseLedgerTransaction, onDone);
+  return (
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        if (!window.confirm(`거래 #${transactionId} 를 지금 시각으로 역분개할까요? 한 거래는 한 번만 역분개돼요.`)) e.preventDefault();
+      }}
+      className="flex flex-col items-end gap-1"
+    >
+      <input type="hidden" name="transactionId" value={transactionId} />
+      <button type="submit" disabled={pending} className="nb-press bg-nb-orange px-2 py-0.5 text-xs font-bold whitespace-nowrap">
+        {pending ? "처리 중…" : "역분개"}
+      </button>
+      {!state.ok && state.message && (
+        <span role="alert" className="max-w-48 text-right text-xs font-bold text-nb-ink">
+          {state.message}
+        </span>
+      )}
     </form>
   );
 }

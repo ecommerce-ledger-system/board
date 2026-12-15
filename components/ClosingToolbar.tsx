@@ -4,23 +4,30 @@ import { useEffect, useState } from "react";
 import { loadTrialBalance } from "@/app/actions";
 import { ACCOUNT_TYPE_LABEL } from "@/lib/ledger-labels";
 import { AdjustingEntries, FinancialStatements } from "./Closing";
+import { DemoData } from "./DemoData";
 import { HowTo } from "./HowTo";
+import { PeriodClosing } from "./Periods";
+import { Settlements } from "./Settlement";
 import type { LedgerAccount } from "@/lib/types";
 import { won } from "./format";
 import { Modal } from "./Modal";
 
-type Panel = "howto" | "before" | "adjust" | "after" | "statements";
+type Panel = "howto" | "demo" | "settle" | "before" | "adjust" | "after" | "statements" | "period";
 
 const BUTTONS: { panel: Panel; label: string; title: string; color: string }[] = [
   { panel: "howto", label: "How to", title: "How to · 보드 사용법", color: "bg-nb-paper" },
+  { panel: "demo", label: "데모 데이터", title: "데모 데이터", color: "bg-nb-gray" },
+  { panel: "settle", label: "PG 정산 입금", title: "PG 정산 입금", color: "bg-nb-pink" },
   { panel: "before", label: "시산표 작성", title: "수정 전 합계잔액시산표", color: "bg-nb-lime" },
   { panel: "adjust", label: "결산 정리 분개", title: "결산 정리 분개", color: "bg-nb-yellow" },
   { panel: "after", label: "수정 후 시산표 작성", title: "수정 후 합계잔액시산표", color: "bg-nb-blue" },
   { panel: "statements", label: "재무제표 작성", title: "재무제표", color: "bg-nb-violet" },
+  { panel: "period", label: "기간 마감", title: "기간 시산표 · 기간 마감", color: "bg-nb-orange" },
 ];
 
 /**
- * 보드 제목 오른쪽 버튼: How to(사용법) 와 결산 버튼(수정 전 시산표 → 결산 정리 분개 → 수정 후 시산표 → 재무제표).
+ * 보드 제목 오른쪽 버튼: How to(사용법), 데모 데이터(생성·초기화), PG 정산 입금과 결산 버튼(수정 전 시산표 → 결산 정리 분개 → 수정 후 시산표 → 재무제표 → 기간 마감).
+ * 시산표 버튼 두 개는 기간 구분 없이 지금까지 전체이고, 기간별로는 기간 마감 패널에서 본다.
  * 모달은 열 때마다 본문을 새로 그리므로 매번 최신 잔액을 불러온다.
  */
 export function ClosingToolbar() {
@@ -41,10 +48,13 @@ export function ClosingToolbar() {
         wide
       >
         {open === "howto" && <HowTo />}
+        {open === "demo" && <DemoData />}
+        {open === "settle" && <Settlements />}
         {open === "before" && <TrialBalance adjusted={false} />}
         {open === "adjust" && <AdjustingEntries />}
         {open === "after" && <TrialBalance adjusted />}
         {open === "statements" && <FinancialStatements />}
+        {open === "period" && <PeriodClosing />}
       </Modal>
     </div>
   );
@@ -205,6 +215,10 @@ function TrialBalance({ adjusted }: { adjusted: boolean }) {
           .filter((t) => t.side === "CREDIT")
           .map((t) => `${ACCOUNT_TYPE_LABEL[t.type]} ${won(t.amount)}`)
           .join(" + ")}
+      </p>
+      <p className="mt-2 text-xs font-semibold text-nb-ink/70">
+        기간 구분 없이 처음부터 지금까지 전체예요. 마감한 달이 있으면 그 달 손익은 마감 분개로 이익잉여금에 옮겨져 있어요. 달별로는
+        기간 마감 버튼에서 기간 시산표를 보세요.
       </p>
     </div>
   );
