@@ -35,7 +35,7 @@ export function AdjustingEntries() {
   const [notice, setNotice] = useState<string | null>(null);
   const periods = usePeriods();
   const months = periods.state === "done" ? adjustableMonths(periods) : [];
-  // 기본은 다음에 마감할 달 (기간 마감 패널과 같은 달)
+  // 기본은 다음에 마감할 달 (시산표 · 마감 패널과 같은 달)
   const defaultMonth = periods.state === "done" && months.includes(periods.initial) ? periods.initial : months[0];
   useEffect(() => {
     let alive = true;

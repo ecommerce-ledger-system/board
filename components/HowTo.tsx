@@ -31,8 +31,8 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
     title: "빠르게 시작하려면: 데모 데이터",
     body: (
       <>
-        <Key>데모 데이터</Key> 버튼으로 지난달 1일부터 지금까지의 회원·주문·정산
-        입금·정리 분개를 한 번에 만들 수 있어요. 데이터가 없을 때만 만들어지고,
+        <Key>데모 데이터</Key> 버튼으로 지난달 1일부터 지금까지의 회원·충전·주문과
+        그에 따른 원장 기록(정산 입금 포함)을 한 번에 만들 수 있어요. 데이터가 없을 때만 만들어지고,
         전체 초기화는 직접 넣은 데이터까지 모두 지워요. 아래 순서는 직접 넣어 볼
         때예요.
       </>
@@ -162,7 +162,7 @@ const POSTINGS: { when: string; debit: string; credit: string }[] = [
 
 const CLOSING: { label: string; color: string; body: string }[] = [
   {
-    label: "기간 마감 (수정 전 시산표)",
+    label: "시산표 · 마감 (수정 전 시산표)",
     color: "bg-nb-orange",
     body: "결산할 달을 골라 기간 시산표의 수정 전 열을 봐요. 정리·마감 분개를 뺀 그 달 말 잔액이고, 차변과 대변이 같으면 균형이에요.",
   },
@@ -172,19 +172,19 @@ const CLOSING: { label: string; color: string; body: string }[] = [
     body: "결산할 달과 미수수익·미지급비용·선급비용·선수수익·대손충당금 중 종류, 금액을 골라 기록해요. 지난 달은 그 달 말일 23:59:59(한국 시간)로 들어가요. 미수수익·미지급비용은 다음 달 1일 자동 역분개가 기본으로 켜져요.",
   },
   {
-    label: "기간 마감 (수정 후 시산표)",
+    label: "시산표 · 마감 (수정 후 시산표)",
     color: "bg-nb-orange",
     body: "같은 달의 수정 후 열에서 정리 분개까지 반영한 잔액을 봐요. 정리 분개로 바뀐 계정에 표시가 붙어요.",
   },
   {
-    label: "재무제표 작성",
+    label: "재무제표",
     color: "bg-nb-violet",
     body: "달을 골라 그 달 손익계산서와 그 달 말 재무상태표를 만들어요.",
   },
   {
-    label: "기간 마감",
+    label: "시산표 · 마감 (기간 마감)",
     color: "bg-nb-orange",
-    body: "마지막으로 마감해요. 손익을 이익잉여금으로 넘기는 마감 분개가 기록되고, 그 달로는 더 기록할 수 없어요. 가장 최근에 마감한 달은 마감 취소할 수 있어요.",
+    body: "다시 시산표 · 마감을 열어 마지막으로 마감해요. 손익을 이익잉여금으로 넘기는 마감 분개가 기록되고, 그 달로는 더 기록할 수 없어요. 가장 최근에 마감한 달은 마감 취소할 수 있어요.",
   },
 ];
 
@@ -264,7 +264,7 @@ export function HowTo() {
         </p>
       </Section>
 
-      <Section title="4. 결산하기 (오른쪽 버튼 순서대로)">
+      <Section title="4. 결산하기 (시산표 · 마감은 처음과 마지막에 두 번 열어요)">
         <ol className="flex flex-col gap-2">
           {CLOSING.map((c) => (
             <li key={c.label} className="flex items-start gap-3">
