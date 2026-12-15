@@ -7,6 +7,8 @@ import {
   chargeDeposit,
   createOrder,
   closePeriod,
+  deleteAllData,
+  generateDemoData,
   getAccountLedger,
   getClosedPeriods,
   getFirstTransaction,
@@ -28,6 +30,7 @@ import type {
   AccountingPeriod,
   AccountLedger,
   ActionState,
+  DemoDataResult,
   LedgerAccount,
   LedgerTransaction,
   OrderStatus,
@@ -341,5 +344,35 @@ export async function reopenAccountingPeriod(period: string): Promise<Loaded<Per
     return { ok: true, data };
   } catch (e) {
     return { ok: false, message: errorMessage(e) };
+  }
+}
+
+/** 데모 API 를 끈 backend(app.demo-data.enabled=false)는 이 경로가 없어 404 다 */
+function demoError(e: unknown): string {
+  if (e instanceof BackendError && e.status === 404) {
+    return "backend 에 데모 데이터 API 가 없어요. app.demo-data.enabled 가 true 인지, 데모 API 가 들어간 backend 인지 확인하세요.";
+  }
+  return errorMessage(e);
+}
+
+/** 데모 데이터 생성 (지난달 1일 ~ 지금). 데이터가 하나라도 있으면 backend 가 409 로 거절한다 */
+export async function createDemoData(): Promise<Loaded<DemoDataResult>> {
+  try {
+    const data = await generateDemoData();
+    refresh();
+    return { ok: true, data };
+  } catch (e) {
+    return { ok: false, message: demoError(e) };
+  }
+}
+
+/** 전체 초기화: 회원·주문·원장·마감 기간을 모두 지운다 (API 로 넣은 데이터 포함) */
+export async function resetAllData(): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    await deleteAllData();
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: demoError(e) };
   }
 }

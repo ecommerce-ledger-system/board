@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { loadTrialBalance } from "@/app/actions";
 import { ACCOUNT_TYPE_LABEL } from "@/lib/ledger-labels";
 import { AdjustingEntries, FinancialStatements } from "./Closing";
+import { DemoData } from "./DemoData";
 import { HowTo } from "./HowTo";
 import { PeriodClosing } from "./Periods";
 import { Settlements } from "./Settlement";
@@ -11,10 +12,11 @@ import type { LedgerAccount } from "@/lib/types";
 import { won } from "./format";
 import { Modal } from "./Modal";
 
-type Panel = "howto" | "settle" | "before" | "adjust" | "after" | "statements" | "period";
+type Panel = "howto" | "demo" | "settle" | "before" | "adjust" | "after" | "statements" | "period";
 
 const BUTTONS: { panel: Panel; label: string; title: string; color: string }[] = [
   { panel: "howto", label: "How to", title: "How to · 보드 사용법", color: "bg-nb-paper" },
+  { panel: "demo", label: "데모 데이터", title: "데모 데이터", color: "bg-nb-gray" },
   { panel: "settle", label: "PG 정산 입금", title: "PG 정산 입금", color: "bg-nb-pink" },
   { panel: "before", label: "시산표 작성", title: "수정 전 합계잔액시산표", color: "bg-nb-lime" },
   { panel: "adjust", label: "결산 정리 분개", title: "결산 정리 분개", color: "bg-nb-yellow" },
@@ -24,7 +26,7 @@ const BUTTONS: { panel: Panel; label: string; title: string; color: string }[] =
 ];
 
 /**
- * 보드 제목 오른쪽 버튼: How to(사용법), PG 정산 입금과 결산 버튼(수정 전 시산표 → 결산 정리 분개 → 수정 후 시산표 → 재무제표 → 기간 마감).
+ * 보드 제목 오른쪽 버튼: How to(사용법), 데모 데이터(생성·초기화), PG 정산 입금과 결산 버튼(수정 전 시산표 → 결산 정리 분개 → 수정 후 시산표 → 재무제표 → 기간 마감).
  * 시산표 버튼 두 개는 기간 구분 없이 지금까지 전체이고, 기간별로는 기간 마감 패널에서 본다.
  * 모달은 열 때마다 본문을 새로 그리므로 매번 최신 잔액을 불러온다.
  */
@@ -46,6 +48,7 @@ export function ClosingToolbar() {
         wide
       >
         {open === "howto" && <HowTo />}
+        {open === "demo" && <DemoData />}
         {open === "settle" && <Settlements />}
         {open === "before" && <TrialBalance adjusted={false} />}
         {open === "adjust" && <AdjustingEntries />}
