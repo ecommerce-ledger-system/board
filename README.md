@@ -31,16 +31,16 @@ npm run dev   # http://localhost:3000
   - 주문 API 가 없는 backend 에 붙으면 이 두 칸만 오류로 표시하고 member 칸은 그대로 보여줍니다.
 - ledger_transactions · ledger_entries 칸 (읽기 전용, `자동`)
   - 목록: `GET /api/v1/ledger/transactions?page=0&size=100` (최근 거래 순). 분개는 거래 응답에 들어 있어 entries 칸은 그 거래들의 분개를 펼쳐 보여줍니다.
-  - 기록은 backend 가 합니다: 예치금 충전, 주문 생성(예치금 예약), 결제완료·취소·구매확정, 결산 정리 분개, PG 정산 입금, 역분개, 기간 마감.
+  - 기록은 backend 가 합니다: 예치금 충전, 주문 생성(예치금 예약), 결제완료(바로 이어서 PG 정산 입금)·취소(카드·휴대폰은 PG 정산 회수)·구매확정, 결산 정리 분개, 역분개, 기간 마감.
   - 거래·분개·계정을 누르면 상세를 보여줍니다. 계정 모달은 잔액(`GET /api/v1/ledger/accounts/{id}`)과 계정별 원장(`…/entries`, 최근 50건)을 그때 불러옵니다.
-  - 거래 상세는 메모, 역분개 관계(원 거래 / 되돌린 거래)를 보여줍니다. 충전·정리 분개·정산 입금 거래는 기준 시각(한국 시간, 비우면 지금)과 메모를 넣어 `POST /api/v1/ledger/transactions/{id}/reverse` 로 역분개할 수 있습니다. 마감된 달이면 `409` 메시지를 그대로 보여줍니다.
+  - 거래 상세는 메모, 역분개 관계(원 거래 / 되돌린 거래)를 보여줍니다. 충전·정리 분개 거래는 기준 시각(한국 시간, 비우면 지금)과 메모를 넣어 `POST /api/v1/ledger/transactions/{id}/reverse` 로 역분개할 수 있습니다. 마감된 달이면 `409` 메시지를 그대로 보여줍니다.
   - 원장 API 가 없는 backend 에 붙으면 이 두 칸만 오류로 표시합니다.
 - 칸마다 최근 100건까지 불러옵니다. 더 있으면 칸 머리에 `표시/전체` 로 보여줍니다.
   - 주문·이력 상세의 원장 거래는 `GET /api/v1/ledger/transactions?referenceId=order:{no}` 로 따로 불러오므로 최근 100건 밖이어도 보이고, 눌러서 열 수 있습니다.
   - 주문 상세의 변경 이력과 회원 상세의 주문은 보드가 불러온 범위 안에서만 보이고, 그렇다는 안내를 붙입니다 (주문별 이력 조회 API 는 없음).
 - 제목 오른쪽 버튼
   - 데모 데이터: `POST /api/v1/admin/demo-data` 로 지난달 1일 ~ 지금의 데이터를 만들고(데이터가 있으면 `409`), `DELETE /api/v1/admin/demo-data` 로 전체 초기화합니다. 초기화는 API 로 넣은 데이터까지 지우므로 확인 칸을 체크하고 한 번 더 묻습니다. 데모 API 를 끈 backend(`404`)에는 설정을 확인하라고 안내합니다.
-  - PG 정산 입금: 결제수단·결제일·정산 대상 금액·수수료를 `POST /api/v1/ledger/transactions` (`CREDIT_CARD_` / `BANK_TRANSFER_` / `MOBILE_SETTLEMENT_RECEIVED`, `referenceId` = `settlement:{결제수단}:{결제일}`) 로 기록합니다. 실입금액과 분개, 결제수단별 미수금 잔액을 보여주고, 최근 정산 입금을 목록에서 역분개할 수 있습니다.
+  - PG 정산 입금은 따로 기록하지 않습니다. 주문을 결제완료로 바꾸면 backend 가 결제완료 분개 바로 뒤에 정산 입금(수수료 카드 2.2%, 계좌이체 1.0%, 휴대폰 3.5%)을 함께 기록하고, 카드·휴대폰 결제 후 취소면 정산 회수도 기록합니다.
   - 결산 정리 분개: 결산할 달, 종류 5가지(미수수익·미지급비용·선급비용·선수수익·대손충당금)와 금액을 `POST /api/v1/ledger/transactions` (`ADJUSTING_ENTRY`) 로 기록합니다. 기준 시각(`effectiveAt`)은 지난 달이면 그 달 말일 23:59:59.999(한국 시간), 이번 달이면 지금입니다. 고를 수 있는 달은 가장 최근에 마감한 달 뒤부터 이번 달까지입니다. `autoReverse`(다음 달 1일 자동 역분개)는 미수수익·미지급비용에서 기본으로 켜집니다. 기록한 정리 분개와 그 역분개를 함께 보여주고, 되돌리지 않은 것은 바로 역분개할 수 있습니다.
   - 재무제표 작성: 달을 골라 기간 시산표(`GET /api/v1/ledger/periods/{yyyy-MM}/trial-balance`)로 그 달 손익계산서와 그 달 말 재무상태표를 만듭니다. 마감 전 달은 당기순이익(과 앞 달 미마감 손익)을 자본에 따로 더합니다.
   - 기간 마감: 달을 골라 기간 시산표(기초, 기간 차변·대변, 수정 전·후, 마감 후 기말, 정리·마감 분개 몫)를 보고 (수정 전·후 시산표는 이 표의 열로 봅니다) `POST …/periods/{p}/close` 로 마감, `…/reopen` 으로 마감 취소합니다. 마감한 기간은 `GET /api/v1/ledger/periods`. 끝나지 않은 달의 마감과 가장 최근에 마감하지 않은 달의 취소는 버튼을 막고, 그 밖의 거절은 backend 메시지를 보여줍니다.
@@ -52,10 +52,10 @@ npm run dev   # http://localhost:3000
 | `app/actions.ts` | Server Action: `addMember`, `addOrder`, `addHistory`, `chargeMemberDeposit`, `recordAdjustment`, `recordSettlement`, `reverseLedgerTransaction`, `closeAccountingPeriod`, `reopenAccountingPeriod`, `createDemoData`, `resetAllData`, 모달용 조회(`load*`) |
 | `lib/backend.ts` | backend 호출 (server-only) |
 | `components/KanbanBoard.tsx` | 칸·모달·토스트 |
-| `components/forms.tsx` | 회원 추가, 주문 추가, 주문 상태 변경, 예치금 충전, 결산 정리 분개, PG 정산 입금, 역분개 폼 |
+| `components/forms.tsx` | 회원 추가, 주문 추가, 주문 상태 변경, 예치금 충전, 결산 정리 분개, 역분개 폼 |
 | `components/cards.tsx` / `details.tsx` | 칸의 카드 / 카드를 누르면 뜨는 상세 |
 | `lib/order-rules.ts` | 주문 상태 전이표, 상태·결제수단 표시 이름, 수수료 미리보기 |
 | `components/ClosingToolbar.tsx` / `Closing.tsx` | 제목 옆 버튼 / 결산 정리 분개, 재무제표 |
 | `components/Periods.tsx` | 기간 선택, 기간 시산표, 기간 마감·마감 취소 |
-| `components/Settlement.tsx` / `DemoData.tsx` | PG 정산 입금 / 데모 데이터 생성·초기화 |
-| `lib/ledger-labels.ts` | 원장 이벤트·계정 종류·정리 분개 종류·정산 결제수단 표시 이름, 역분개할 수 있는 이벤트 |
+| `components/DemoData.tsx` | 데모 데이터 생성·초기화 |
+| `lib/ledger-labels.ts` | 원장 이벤트·계정 종류·정리 분개 종류 표시 이름, 역분개할 수 있는 이벤트 |

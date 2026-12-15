@@ -50,11 +50,6 @@ export function kstMonth(value: string): string | null {
   return `${p.year}-${p.month}`;
 }
 
-/** Instant → 한국 시간 날짜 "2026-12-15" (date 입력칸 기본값용) */
-export function kstDate(value: Date): string {
-  const p = Object.fromEntries(KST_PARTS.formatToParts(value).map((x) => [x.type, x.value]));
-  return `${p.year}-${p.month}-${p.day}`;
-}
 
 /** "2026-11" 부터 "2027-01" 까지의 달 (오래된 것부터). 형식이 틀리면 빈 배열 */
 export function monthsBetween(from: string, to: string): string[] {

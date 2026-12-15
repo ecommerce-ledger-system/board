@@ -8,13 +8,12 @@ import {
   chargeMemberDeposit,
   loadMemberDeposit,
   recordAdjustment,
-  recordSettlement,
   reverseLedgerTransaction,
 } from "@/app/actions";
-import { ADJUSTMENT_TYPES, SETTLEMENT_METHODS } from "@/lib/ledger-labels";
+import { ADJUSTMENT_TYPES } from "@/lib/ledger-labels";
 import { feeOf, nextStatuses, PAY_METHOD_LABEL, STATUS_LABEL } from "@/lib/order-rules";
 import type { ActionState, Member, Order, OrderStatus, PayMethod } from "@/lib/types";
-import { kstDate, nextMonth, won } from "./format";
+import { nextMonth, won } from "./format";
 import { StatusBadge } from "./StatusBadge";
 
 const INITIAL: ActionState = { ok: false, message: null, seq: 0 };
@@ -364,120 +363,6 @@ export function ReverseForm({ transactionId, onDone }: { transactionId: number; 
       <ErrorMessage state={state} />
       <Submit pending={pending} color="bg-nb-orange">
         역분개
-      </Submit>
-    </form>
-  );
-}
-
-/** 참고용 PG 수수료율 (데모 데이터와 같은 값). 실제 수수료는 PG 정산 내역대로 넣는다 */
-const PG_FEE_RATE: Record<string, number> = { CARD: 0.022, BANK_TRANSFER: 0.01, MOBILE: 0.035 };
-
-/**
- * PG 정산 입금 (PG 정산 입금 모달). PG 가 결제 대금에서 수수료를 떼고 보낸 돈이 실제로 들어왔을 때 기록한다.
- * 결제수단 미수금이 정산 대상 금액만큼 줄고, 보통예금에 실입금액, 지급수수료에 수수료가 잡힌다.
- */
-export function SettlementForm({
-  receivables,
-  onDone,
-}: {
-  /** 결제수단별 미수금 잔액 */
-  receivables: Record<string, number> | null;
-  onDone: (message: string) => void;
-}) {
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [payMethod, setPayMethod] = useState<string>(SETTLEMENT_METHODS[0].value);
-  const [paidOn, setPaidOn] = useState(() => kstDate(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)));
-  const [amount, setAmount] = useState("");
-  const [fee, setFee] = useState("");
-  const handleDone = (message: string) => {
-    setRequestId(crypto.randomUUID());
-    setAmount("");
-    setFee("");
-    onDone(message);
-  };
-  const { state, formAction, pending } = useFormAction(recordSettlement, handleDone);
-  const method = SETTLEMENT_METHODS.find((m) => m.value === payMethod) ?? SETTLEMENT_METHODS[0];
-  const amountN = Number(amount) || 0;
-  const feeN = Number(fee) || 0;
-  const suggested = Math.floor(amountN * PG_FEE_RATE[payMethod]);
-  const balance = receivables?.[payMethod];
-  return (
-    <form action={formAction} className="flex flex-col gap-3">
-      <input type="hidden" name="requestId" value={requestId} />
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="결제수단" htmlFor="s-method" hint={balance === undefined ? undefined : `${method.receivable} 잔액 ${won(balance)}`}>
-          <select id="s-method" name="payMethod" className="nb-field" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
-            {SETTLEMENT_METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="결제일 (정산 대상)" htmlFor="s-paid">
-          <input id="s-paid" name="paidOn" type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="nb-field font-mono" />
-        </Field>
-        <Field label="정산 대상 금액 (수수료 빼기 전)" htmlFor="s-amount">
-          <input
-            id="s-amount"
-            name="amount"
-            type="number"
-            min={1}
-            step={1}
-            required
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="nb-field font-mono"
-          />
-        </Field>
-        <Field
-          label="PG 수수료"
-          htmlFor="s-fee"
-          hint={
-            amountN > 0 ? (
-              <button type="button" onClick={() => setFee(String(suggested))} className="underline">
-                참고 {(PG_FEE_RATE[payMethod] * 100).toFixed(1)}% = {won(suggested)} 넣기
-              </button>
-            ) : (
-              "없으면 0"
-            )
-          }
-        >
-          <input
-            id="s-fee"
-            name="fee"
-            type="number"
-            min={0}
-            step={1}
-            value={fee}
-            onChange={(e) => setFee(e.target.value)}
-            placeholder="0"
-            className="nb-field font-mono"
-          />
-        </Field>
-      </div>
-      <Field label="메모 (선택)" htmlFor="s-memo">
-        <input id="s-memo" name="memo" type="text" maxLength={200} placeholder={`예: PG 정산 입금 (${paidOn} 결제분)`} className="nb-field" />
-      </Field>
-      {amountN > 0 && (
-        <div className="border-[3px] border-nb-ink bg-nb-bg px-3 py-2 text-sm font-semibold">
-          <p>
-            실입금액 <span className="font-mono font-bold">{won(amountN - feeN)}</span>
-          </p>
-          <p className="mt-1 text-xs">
-            차변 보통예금 {won(amountN - feeN)}
-            {feeN > 0 && ` · 지급수수료 ${won(feeN)}`} / 대변 {method.receivable} {won(amountN)}
-          </p>
-          {balance !== undefined && amountN > balance && (
-            <p role="alert" className="mt-1 text-xs font-bold text-nb-ink">
-              ⚠ {method.receivable} 잔액({won(balance)})보다 많아요. 정산 대상 금액을 확인하세요.
-            </p>
-          )}
-        </div>
-      )}
-      <ErrorMessage state={state} />
-      <Submit pending={pending} color="bg-nb-pink">
-        정산 입금 기록
       </Submit>
     </form>
   );

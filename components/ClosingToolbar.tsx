@@ -5,22 +5,21 @@ import { AdjustingEntries, FinancialStatements } from "./Closing";
 import { DemoData } from "./DemoData";
 import { HowTo } from "./HowTo";
 import { PeriodClosing } from "./Periods";
-import { Settlements } from "./Settlement";
 import { Modal } from "./Modal";
 
-type Panel = "howto" | "demo" | "settle" | "adjust" | "statements" | "period";
+type Panel = "howto" | "demo" | "adjust" | "statements" | "period";
 
 const BUTTONS: { panel: Panel; label: string; title: string; color: string }[] = [
   { panel: "howto", label: "How to", title: "How to · 보드 사용법", color: "bg-nb-paper" },
   { panel: "demo", label: "데모 데이터", title: "데모 데이터", color: "bg-nb-gray" },
-  { panel: "settle", label: "PG 정산 입금", title: "PG 정산 입금", color: "bg-nb-pink" },
   { panel: "adjust", label: "결산 정리 분개", title: "결산 정리 분개", color: "bg-nb-yellow" },
   { panel: "statements", label: "재무제표 작성", title: "재무제표", color: "bg-nb-violet" },
   { panel: "period", label: "기간 마감", title: "기간 시산표 · 기간 마감", color: "bg-nb-orange" },
 ];
 
 /**
- * 보드 제목 오른쪽 버튼: How to(사용법), 데모 데이터(생성·초기화), PG 정산 입금과 결산 버튼(결산 정리 분개 → 재무제표 → 기간 마감).
+ * 보드 제목 오른쪽 버튼: How to(사용법), 데모 데이터(생성·초기화), 결산 버튼(결산 정리 분개 → 재무제표 → 기간 마감).
+ * PG 정산 입금은 결제완료 때 backend 가 함께 기록하므로 버튼이 없다.
  * 결산은 모두 달 단위다. 수정 전·후 시산표는 기간 마감 패널의 기간 시산표(수정 전·수정 후 열)에서 본다.
  * 모달은 열 때마다 본문을 새로 그리므로 매번 최신 잔액을 불러온다.
  */
@@ -43,7 +42,6 @@ export function ClosingToolbar() {
       >
         {open === "howto" && <HowTo />}
         {open === "demo" && <DemoData />}
-        {open === "settle" && <Settlements />}
         {open === "adjust" && <AdjustingEntries />}
         {open === "statements" && <FinancialStatements />}
         {open === "period" && <PeriodClosing />}
