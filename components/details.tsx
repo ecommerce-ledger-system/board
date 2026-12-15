@@ -606,7 +606,7 @@ export function TransactionDetail({
       {REVERSIBLE_EVENTS.has(tx.eventType) || tx.eventType === "REVERSAL" ? null : (
         <p className="mt-5 text-xs font-semibold text-nb-ink/60">
           {tx.eventType === "CLOSING_ENTRY"
-            ? "마감 분개는 역분개할 수 없어요. 결산 → 기간 마감에서 마감을 취소하세요."
+            ? "마감 분개는 역분개할 수 없어요. 시산표 · 마감에서 마감을 취소하세요."
             : "주문 거래는 역분개할 수 없어요. 주문 상태를 바꾸면 backend 가 기록해요."}
         </p>
       )}
