@@ -14,7 +14,7 @@ import {
 import { ADJUSTMENT_TYPES, SETTLEMENT_METHODS } from "@/lib/ledger-labels";
 import { feeOf, nextStatuses, PAY_METHOD_LABEL, STATUS_LABEL } from "@/lib/order-rules";
 import type { ActionState, Member, Order, OrderStatus, PayMethod } from "@/lib/types";
-import { kstDate, won } from "./format";
+import { kstDate, nextMonth, won } from "./format";
 import { StatusBadge } from "./StatusBadge";
 
 const INITIAL: ActionState = { ok: false, message: null, seq: 0 };
@@ -250,8 +250,21 @@ export function DepositChargeForm({ memberId, onDone }: { memberId: number; onDo
  * 결산 정리 분개 (결산 정리 분개 모달). 종류가 차변·대변 계정을 정한다 (backend ADJUSTING_ENTRY).
  * requestId 는 원장의 중복 방지 키: 같은 제출을 다시 보내도 한 번만 기록되고, 성공하면 새로 만든다.
  */
-export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }) {
+export function AdjustmentForm({
+  months,
+  current,
+  defaultMonth,
+  onDone,
+}: {
+  /** 고를 수 있는 열린 달 (최신부터) */
+  months: string[];
+  /** 이번 달 (한국 시간) */
+  current: string;
+  defaultMonth: string;
+  onDone: (message: string) => void;
+}) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [period, setPeriod] = useState(defaultMonth);
   const [type, setType] = useState<string>(ADJUSTMENT_TYPES[0].value);
   const selected = ADJUSTMENT_TYPES.find((t) => t.value === type) ?? ADJUSTMENT_TYPES[0];
   // 종류를 바꾸면 그 종류의 기본값으로 돌아간다 (미수수익·미지급비용은 켬)
@@ -264,6 +277,24 @@ export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="requestId" value={requestId} />
+      <Field
+        label="결산할 달"
+        htmlFor="a-period"
+        hint={
+          period === current
+            ? "이번 달이라 지금 시각으로 기록해요."
+            : `${period} 말일 23:59:59(한국 시간)로 기록해 그 달 결산에 들어가요.`
+        }
+      >
+        <select id="a-period" name="period" className="nb-field w-auto font-mono" value={period} onChange={(e) => setPeriod(e.target.value)}>
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {m}
+              {m === current ? " · 이번 달" : ""}
+            </option>
+          ))}
+        </select>
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="종류" htmlFor="a-type" hint={`${selected.hint}. 차변 ${selected.debit} / 대변 ${selected.credit}`}>
           <select
@@ -299,7 +330,7 @@ export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }
           className="mt-0.5 h-4 w-4 accent-nb-ink"
         />
         <span>
-          다음 달 1일 00:00(한국 시간)에 자동 역분개
+          다음 달 1일 00:00(한국 시간)에 자동 역분개{period ? ` (${nextMonth(period)}-01)` : ""}
           <span className="block text-xs text-nb-ink/70">
             다음 달 실제 입금·지급을 평소대로 기록해도 이중으로 잡히지 않게 해요. 주로 미수수익·미지급비용에 써요.
           </span>

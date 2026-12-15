@@ -115,9 +115,9 @@ export function changeOrderStatus(actorId: number, orderNo: number, status: stri
   });
 }
 
-/** 시산표: 수정 후(adjusted)는 지금 잔액, 수정 전은 결산 정리 분개를 뺀 잔액 */
-export function getTrialBalance(adjusted: boolean) {
-  return call<LedgerAccount[]>(`/api/v1/ledger/trial-balance?adjusted=${adjusted}`);
+/** 모든 계정의 지금 잔액 (미수금·대손충당금 안내용) */
+export function getAccountBalances() {
+  return call<LedgerAccount[]>("/api/v1/ledger/trial-balance");
 }
 
 /** 기록한 결산 정리 분개 (최신순, 최대 100건) */
@@ -140,6 +140,7 @@ export function postAdjustingEntry(
   memo: string,
   requestId: string,
   autoReverse: boolean,
+  effectiveAt: string,
 ) {
   return call<LedgerTransaction>("/api/v1/ledger/transactions", {
     method: "POST",
@@ -147,7 +148,7 @@ export function postAdjustingEntry(
       eventType: "ADJUSTING_ENTRY",
       eventId: `adjustment:${requestId}`,
       referenceId: `adjustment:${adjustmentType}`,
-      effectiveAt: new Date().toISOString(),
+      effectiveAt,
       amount,
       adjustmentType,
       memo: memo || null,

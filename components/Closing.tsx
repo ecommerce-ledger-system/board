@@ -19,11 +19,24 @@ type AdjustLoad =
   | { state: "error"; message: string }
   | { state: "done"; entries: LedgerTransaction[]; reversals: LedgerTransaction[]; receivables: number; allowance: number };
 
-/** 결산 정리 분개: 기록 폼과 지금까지 기록한 정리 분개 */
+/**
+ * 정리 분개를 넣을 수 있는 달 (최신부터): 이번 달까지, 가장 최근에 마감한 달 뒤.
+ * 마감한 달과 그 이전 달로는 backend 가 기록을 막는다(409).
+ */
+function adjustableMonths(periods: { months: string[]; closed: { period: string }[]; current: string }): string[] {
+  const latestClosed = periods.closed[0]?.period ?? "";
+  return periods.months.filter((m) => m <= periods.current && m > latestClosed);
+}
+
+/** 결산 정리 분개: 결산할 달을 고르는 기록 폼과 지금까지 기록한 정리 분개 */
 export function AdjustingEntries() {
   const [load, setLoad] = useState<AdjustLoad>({ state: "loading" });
   const [version, setVersion] = useState(0); // 기록하면 목록을 다시 불러온다
   const [notice, setNotice] = useState<string | null>(null);
+  const periods = usePeriods();
+  const months = periods.state === "done" ? adjustableMonths(periods) : [];
+  // 기본은 다음에 마감할 달 (기간 마감 패널과 같은 달)
+  const defaultMonth = periods.state === "done" && months.includes(periods.initial) ? periods.initial : months[0];
   useEffect(() => {
     let alive = true;
     loadAdjustments().then((r) => {
@@ -37,8 +50,9 @@ export function AdjustingEntries() {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm font-semibold">
-        수정 전 시산표에 빠진 발생주의 항목과 가치 변동을 결산 때 추가로 기록해요. 기록한 분개는 지울 수 없으니, 잘못 넣었으면
-        목록에서 역분개하세요. 정리 분개는 기준 시각(한국 시간)이 속한 달의 결산에 들어가요.
+        수정 전 시산표에 빠진 발생주의 항목과 가치 변동을 결산 때 추가로 기록해요. 결산할 달을 고르면 지난 달은 그 달 말일
+        23:59:59(한국 시간), 이번 달은 지금 시각으로 기록돼 그 달 결산에 들어가요. 기록한 분개는 지울 수 없으니, 잘못 넣었으면
+        목록에서 역분개하세요.
       </p>
       {load.state === "done" && (
         <p className="border-[3px] border-nb-ink bg-nb-bg px-3 py-2 text-sm font-semibold">
@@ -55,12 +69,22 @@ export function AdjustingEntries() {
             {notice}
           </p>
         )}
-        <AdjustmentForm
-          onDone={(message) => {
-            setNotice(message);
-            setVersion((v) => v + 1);
-          }}
-        />
+        {periods.state === "loading" && <p className="text-sm font-semibold">기간을 불러오는 중…</p>}
+        {periods.state === "error" && <Notice>기간을 불러오지 못했어요. {periods.message}</Notice>}
+        {periods.state === "done" &&
+          (defaultMonth ? (
+            <AdjustmentForm
+              months={months}
+              current={periods.current}
+              defaultMonth={defaultMonth}
+              onDone={(message) => {
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          ) : (
+            <Notice>정리 분개를 넣을 수 있는 열린 달이 없어요.</Notice>
+          ))}
       </section>
 
       <h3 className="text-sm font-bold">

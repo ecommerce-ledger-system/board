@@ -20,11 +20,12 @@ import {
   getOrderTransactions,
   getSettlements,
   postSettlement,
-  getTrialBalance,
+  getAccountBalances,
   joinMember,
   postAdjustingEntry,
   reverseTransaction,
 } from "@/lib/backend";
+import { kstMonth, nextMonth } from "@/components/format";
 import { ADJUSTMENT_TYPES, eventLabel, SETTLEMENT_METHODS } from "@/lib/ledger-labels";
 import { STATUS_LABEL } from "@/lib/order-rules";
 import type {
@@ -161,20 +162,6 @@ export async function loadMemberDeposit(
   }
 }
 
-/** 시산표: 모든 계정의 전기된 잔액과 조회 시각 */
-export async function loadTrialBalance(adjusted: boolean): Promise<
-  | { ok: true; accounts: LedgerAccount[]; before: LedgerAccount[] | null; at: string }
-  | { ok: false; message: string }
-> {
-  try {
-    // 수정 후 시산표는 수정 전과 비교해 정리 분개로 바뀐 계정을 표시한다
-    const [accounts, before] = await Promise.all([getTrialBalance(adjusted), adjusted ? getTrialBalance(false) : null]);
-    return { ok: true, accounts, before, at: new Date().toISOString() };
-  } catch (e) {
-    return { ok: false, message: errorMessage(e) };
-  }
-}
-
 /**
  * 결산 정리 분개 모달: 기록한 정리 분개, 그 역분개(자동 역분개 포함)와 미수금 잔액 (대손충당금 금액을 정할 때 본다).
  * 역분개는 최근 역분개 100건 안에서 정리 분개를 되돌린 것만 고른다.
@@ -187,7 +174,7 @@ export async function loadAdjustments(): Promise<
     const [entries, reversals, accounts] = await Promise.all([
       getAdjustingEntries(),
       getReversals(),
-      getTrialBalance(true),
+      getAccountBalances(),
     ]);
     const adjustingIds = new Set(entries.content.map((t) => t.transactionId));
     const balanceOf = (codes: string[]) =>
@@ -204,6 +191,19 @@ export async function loadAdjustments(): Promise<
   }
 }
 
+/**
+ * 결산할 달("2026-11")의 정리 분개 기준 시각. 지난 달은 그 달 마지막 순간(말일 23:59:59.999 한국 시간),
+ * 이번 달은 지금이다 (아직 오지 않은 시각으로 기록하지 않게). 이번 달 이후면 null.
+ */
+function adjustmentEffectiveAt(period: string, now: Date): string | null {
+  const current = kstMonth(now.toISOString());
+  if (!current || period > current) return null;
+  if (period === current) return now.toISOString();
+  const [y, m] = period.split("-").map(Number);
+  // 다음 달 1일 00:00 한국 시간(= UTC 전날 15:00) 직전
+  return new Date(Date.UTC(y, m, 1) - 9 * 60 * 60 * 1000 - 1).toISOString();
+}
+
 /** 결산 정리 분개 기록 (backend ADJUSTING_ENTRY) */
 export async function recordAdjustment(prev: ActionState, form: FormData): Promise<ActionState> {
   const adjustmentType = text(form, "adjustmentType");
@@ -211,14 +211,22 @@ export async function recordAdjustment(prev: ActionState, form: FormData): Promi
   const memo = text(form, "memo");
   const requestId = text(form, "requestId");
   const autoReverse = form.get("autoReverse") === "on";
+  const period = text(form, "period");
   const type = ADJUSTMENT_TYPES.find((t) => t.value === adjustmentType);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return fail(prev, "결산할 달을 고르세요.");
   if (!type) return fail(prev, "정리 분개 종류를 고르세요.");
   if (!amount) return fail(prev, "금액은 1원 이상이어야 합니다.");
   if (memo.length > 200) return fail(prev, "메모는 200자까지 쓸 수 있어요.");
   if (!/^[0-9a-f-]{36}$/.test(requestId)) return fail(prev, "요청 id 가 올바르지 않습니다. 모달을 다시 열어 주세요.");
   try {
-    await postAdjustingEntry(type.value, amount, memo, requestId, autoReverse);
-    return done(prev, `${type.label} ${amount.toLocaleString()}원 기록${autoReverse ? " (다음 달 1일 자동 역분개)" : ""}`);
+    const now = new Date();
+    const effectiveAt = adjustmentEffectiveAt(period, now);
+    if (!effectiveAt) return fail(prev, "이번 달 이후로는 정리 분개를 넣을 수 없어요.");
+    await postAdjustingEntry(type.value, amount, memo, requestId, autoReverse, effectiveAt);
+    return done(
+      prev,
+      `${period} ${type.label} ${amount.toLocaleString()}원 기록${autoReverse ? ` (${nextMonth(period)}-01 자동 역분개)` : ""}`,
+    );
   } catch (e) {
     return fail(prev, errorMessage(e));
   }
@@ -257,7 +265,7 @@ export async function loadSettlements(): Promise<
   | { ok: false; message: string }
 > {
   try {
-    const [settlements, reversals, accounts] = await Promise.all([getSettlements(), getReversals(), getTrialBalance(true)]);
+    const [settlements, reversals, accounts] = await Promise.all([getSettlements(), getReversals(), getAccountBalances()]);
     // 정산 입금 id → 그 역분개 id (최근 역분개 100건 안에서)
     const reversedBy = Object.fromEntries(
       reversals.content.filter((r) => r.reversalOf !== null).map((r) => [r.reversalOf as number, r.transactionId]),
