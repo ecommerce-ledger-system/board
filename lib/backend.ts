@@ -1,5 +1,18 @@
 import "server-only";
-import type { AccountEntry, AccountLedger, BoardData, LedgerAccount, LedgerTransaction, Member, Order, OrderHistory, Page } from "./types";
+import type {
+  AccountEntry,
+  AccountingPeriod,
+  AccountLedger,
+  BoardData,
+  DemoDataResult,
+  LedgerAccount,
+  LedgerTransaction,
+  Member,
+  Order,
+  OrderHistory,
+  Page,
+  PeriodTrialBalance,
+} from "./types";
 
 // 모든 호출은 backend(api.ledger.com)로 간다. 브라우저는 backend 를 직접 부르지 않는다.
 // 인증이 없으므로 주문 쓰기는 요청한 회원을 X-Member-Id 헤더로 알린다.
@@ -39,6 +52,8 @@ async function call<T>(path: string, init: RequestInit & { memberId?: number } =
     const field = body?.fieldErrors ? Object.values(body.fieldErrors)[0] : undefined;
     throw new BackendError(res.status, field ?? body?.message ?? body?.error ?? `${res.status} ${res.statusText}`);
   }
+  // 204 No Content (예: 데모 데이터 초기화) 는 본문이 없다
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -110,8 +125,22 @@ export function getAdjustingEntries() {
   return call<Page<LedgerTransaction>>("/api/v1/ledger/transactions?eventType=ADJUSTING_ENTRY&page=0&size=100");
 }
 
-/** 결산 정리 분개 기록. requestId 가 같으면 backend 가 한 번만 기록한다 */
-export function postAdjustingEntry(adjustmentType: string, amount: number, memo: string, requestId: string) {
+/** 결산 정리 분개와 그 역분개(자동 역분개 포함). 역분개는 referenceId 가 원 거래와 같다 (최신순, 최대 100건) */
+export function getAdjustmentReversals() {
+  return call<Page<LedgerTransaction>>("/api/v1/ledger/transactions?eventType=REVERSAL&page=0&size=100");
+}
+
+/**
+ * 결산 정리 분개 기록. requestId 가 같으면 backend 가 한 번만 기록한다.
+ * autoReverse 면 다음 달 1일 00:00(한국 시간)자 역분개도 함께 기록한다.
+ */
+export function postAdjustingEntry(
+  adjustmentType: string,
+  amount: number,
+  memo: string,
+  requestId: string,
+  autoReverse: boolean,
+) {
   return call<LedgerTransaction>("/api/v1/ledger/transactions", {
     method: "POST",
     body: JSON.stringify({
@@ -122,8 +151,88 @@ export function postAdjustingEntry(adjustmentType: string, amount: number, memo:
       amount,
       adjustmentType,
       memo: memo || null,
+      autoReverse,
     }),
   });
+}
+
+/** 결제수단별 PG 정산 입금 이벤트 */
+export const SETTLEMENT_EVENT: Record<string, string> = {
+  CARD: "CREDIT_CARD_SETTLEMENT_RECEIVED",
+  BANK_TRANSFER: "BANK_TRANSFER_SETTLEMENT_RECEIVED",
+  MOBILE: "MOBILE_SETTLEMENT_RECEIVED",
+};
+
+/**
+ * PG 정산 입금 기록: 결제수단 미수금이 amount 만큼 줄고, 보통예금 amount - fee, 지급수수료 fee.
+ * referenceId 는 데모 데이터와 같은 settlement:{결제수단}:{결제일} 형식. requestId 가 같으면 한 번만 기록된다.
+ */
+export function postSettlement(
+  payMethod: string,
+  paidOn: string,
+  amount: number,
+  fee: number,
+  memo: string,
+  requestId: string,
+) {
+  return call<LedgerTransaction>("/api/v1/ledger/transactions", {
+    method: "POST",
+    body: JSON.stringify({
+      eventType: SETTLEMENT_EVENT[payMethod],
+      eventId: `settlement:${requestId}`,
+      referenceId: `settlement:${payMethod}:${paidOn}`,
+      effectiveAt: new Date().toISOString(),
+      amount,
+      fee,
+      memo: memo || null,
+    }),
+  });
+}
+
+/**
+ * 역분개: 차변·대변을 바꾼 REVERSAL 을 기록한다. 한 거래는 한 번만 역분개되므로 다시 보내도 안전하다.
+ * effectiveAt 이 null 이면 지금. 마감된 기간이면 409.
+ */
+export function reverseTransaction(transactionId: number, effectiveAt: string | null, memo: string) {
+  return call<LedgerTransaction>(`/api/v1/ledger/transactions/${transactionId}/reverse`, {
+    method: "POST",
+    body: JSON.stringify({ effectiveAt, memo: memo || null }),
+  });
+}
+
+/** 한 주문의 원장 거래 (최신순, 최대 100건). 보드는 최근 거래 100건만 불러오므로 주문 상세는 따로 부른다 */
+export function getOrderTransactions(orderNo: number) {
+  return call<Page<LedgerTransaction>>(`/api/v1/ledger/transactions?referenceId=order:${orderNo}&page=0&size=100`);
+}
+
+/** 마감한 회계 기간 (최신순) */
+export function getClosedPeriods() {
+  return call<AccountingPeriod[]>("/api/v1/ledger/periods");
+}
+
+/** 기간 시산표 (period 예: 2026-11). 마감 전 기간은 지금까지의 분개로 계산한 값 */
+export function getPeriodTrialBalance(period: string) {
+  return call<PeriodTrialBalance>(`/api/v1/ledger/periods/${period}/trial-balance`);
+}
+
+/** 기간 마감 (마감 분개 기록 포함) */
+export function closePeriod(period: string) {
+  return call<PeriodTrialBalance>(`/api/v1/ledger/periods/${period}/close`, { method: "POST" });
+}
+
+/** 기간 마감 취소 (가장 최근에 마감한 기간만) */
+export function reopenPeriod(period: string) {
+  return call<PeriodTrialBalance>(`/api/v1/ledger/periods/${period}/reopen`, { method: "POST" });
+}
+
+/** 데모 데이터 생성 (지난달 1일 ~ 지금). 데이터가 있으면 409, 데모 API 를 끈 backend 는 404 */
+export function generateDemoData() {
+  return call<DemoDataResult>("/api/v1/admin/demo-data", { method: "POST" });
+}
+
+/** 전체 초기화: 회원·주문·원장·마감 기간을 모두 지운다 (API 로 넣은 데이터 포함) */
+export function deleteAllData() {
+  return call<void>("/api/v1/admin/demo-data", { method: "DELETE" });
 }
 
 /**

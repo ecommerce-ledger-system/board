@@ -14,20 +14,48 @@ export const EVENT_TYPE_LABEL: Record<string, string> = {
   DEPOSIT_RESERVATION_RELEASED: "예치금 예약 해제",
   DEPOSIT_PAYMENT_CANCELLED: "예치금 환불",
   ADJUSTING_ENTRY: "결산 정리",
+  CREDIT_CARD_SETTLEMENT_RECEIVED: "카드 정산 입금",
+  BANK_TRANSFER_SETTLEMENT_RECEIVED: "계좌이체 정산 입금",
+  MOBILE_SETTLEMENT_RECEIVED: "휴대폰 정산 입금",
+  CLOSING_ENTRY: "기간 마감",
+  REVERSAL: "역분개",
 };
+
+/** API 로 기록해서 역분개할 수 있는 이벤트 (주문 거래·마감 분개·역분개는 안 된다) */
+export const REVERSIBLE_EVENTS = new Set([
+  "DEPOSIT_CHARGED",
+  "ADJUSTING_ENTRY",
+  "CREDIT_CARD_SETTLEMENT_RECEIVED",
+  "BANK_TRANSFER_SETTLEMENT_RECEIVED",
+  "MOBILE_SETTLEMENT_RECEIVED",
+]);
+
+/** PG 정산 입금 결제수단과 미수금 계정 (backend LedgerEventType) */
+export const SETTLEMENT_METHODS = [
+  { value: "CARD", label: "카드", receivable: "카드 매출채권", code: "1111" },
+  { value: "BANK_TRANSFER", label: "계좌이체", receivable: "계좌이체 미수금", code: "1120" },
+  { value: "MOBILE", label: "휴대폰", receivable: "휴대폰 결제 미수금", code: "1130" },
+] as const;
 
 /** 결산 정리 분개 종류 (backend AdjustmentType 과 같은 계정) */
 export const ADJUSTMENT_TYPES = [
-  { value: "ACCRUED_REVENUE", label: "미수수익 계상", debit: "미수수익", credit: "판매수수료 수익", hint: "발생했지만 아직 못 받은 수익" },
-  { value: "ACCRUED_EXPENSE", label: "미지급비용 계상", debit: "지급수수료", credit: "미지급비용", hint: "발생했지만 아직 안 낸 비용" },
-  { value: "PREPAID_EXPENSE", label: "선급비용 정리", debit: "선급비용", credit: "지급수수료", hint: "낸 비용 중 다음 기간 몫" },
-  { value: "UNEARNED_REVENUE", label: "선수수익 정리", debit: "판매수수료 수익", credit: "선수수익", hint: "받은 수익 중 다음 기간 몫" },
-  { value: "BAD_DEBT_ALLOWANCE", label: "대손충당금 설정", debit: "대손상각비", credit: "대손충당금", hint: "미수금 중 못 받을 것으로 보는 금액" },
+  // autoReverse: 자동 역분개를 기본으로 켜는 종류 (다음 달 실제 입금·지급을 평소대로 기록해도 이중으로 잡히지 않게)
+  { value: "ACCRUED_REVENUE", label: "미수수익 계상", debit: "미수수익", credit: "판매수수료 수익", hint: "발생했지만 아직 못 받은 수익", autoReverse: true },
+  { value: "ACCRUED_EXPENSE", label: "미지급비용 계상", debit: "지급수수료", credit: "미지급비용", hint: "발생했지만 아직 안 낸 비용", autoReverse: true },
+  { value: "PREPAID_EXPENSE", label: "선급비용 정리", debit: "선급비용", credit: "지급수수료", hint: "낸 비용 중 다음 기간 몫", autoReverse: false },
+  { value: "UNEARNED_REVENUE", label: "선수수익 정리", debit: "판매수수료 수익", credit: "선수수익", hint: "받은 수익 중 다음 기간 몫", autoReverse: false },
+  { value: "BAD_DEBT_ALLOWANCE", label: "대손충당금 설정", debit: "대손상각비", credit: "대손충당금", hint: "미수금 중 못 받을 것으로 보는 금액", autoReverse: false },
 ] as const;
 
 export function adjustmentLabel(referenceId: string): string {
   const type = referenceId.replace(/^adjustment:/, "");
   return ADJUSTMENT_TYPES.find((t) => t.value === type)?.label ?? type;
+}
+
+/** "settlement:CARD:2026-11-03" → { method: "CARD", paidOn: "2026-11-03" } (형식이 다르면 null) */
+export function settlementOf(referenceId: string): { method: string; paidOn: string } | null {
+  const m = /^settlement:([A-Z_]+):(\d{4}-\d{2}-\d{2})$/.exec(referenceId);
+  return m ? { method: m[1], paidOn: m[2] } : null;
 }
 
 export const ACCOUNT_TYPE_LABEL: Record<string, string> = {

@@ -185,7 +185,7 @@ export async function recordAdjustment(prev: ActionState, form: FormData): Promi
   if (memo.length > 200) return fail(prev, "메모는 200자까지 쓸 수 있어요.");
   if (!/^[0-9a-f-]{36}$/.test(requestId)) return fail(prev, "요청 id 가 올바르지 않습니다. 모달을 다시 열어 주세요.");
   try {
-    await postAdjustingEntry(type.value, amount, memo, requestId);
+    await postAdjustingEntry(type.value, amount, memo, requestId, false);
     return done(prev, `${type.label} ${amount.toLocaleString()}원 기록`);
   } catch (e) {
     return fail(prev, errorMessage(e));
