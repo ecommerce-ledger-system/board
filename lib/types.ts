@@ -84,7 +84,7 @@ export type LedgerTransaction = {
   referenceId: string;
   effectiveAt: string;
   recordedAt: string;
-  /** 메모 (결산 정리 분개, 정산 입금, 역분개 등) */
+  /** 메모 (결산 정리 분개, 역분개 등) */
   memo: string | null;
   /** 역분개(REVERSAL)면 원 거래 id, 아니면 null */
   reversalOf: number | null;

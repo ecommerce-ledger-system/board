@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { loadAccountLedger, loadMemberDeposit, loadOrderTransactions } from "@/app/actions";
-import { ACCOUNT_TYPE_LABEL, amountOf, eventLabel, idOf, REVERSIBLE_EVENTS, SETTLEMENT_METHODS, settlementOf } from "@/lib/ledger-labels";
+import { ACCOUNT_TYPE_LABEL, amountOf, eventLabel, idOf, REVERSIBLE_EVENTS } from "@/lib/ledger-labels";
 import { PAY_METHOD_LABEL } from "@/lib/order-rules";
 import type { AccountEntry, AccountLedger, LedgerAccount, LedgerEntry, LedgerTransaction, Member, Order, OrderHistory } from "@/lib/types";
 import { DirectionBadge } from "./DirectionBadge";
@@ -488,11 +488,6 @@ function TransactionLine({ tx, onOpen }: { tx: LedgerTransaction; onOpen: () => 
 /** 주문이 아닌 거래의 근거 설명 */
 function basisOf(tx: LedgerTransaction): string {
   if (tx.eventType === "REVERSAL") return `역분개: 원 거래 #${tx.reversalOf} 와 같은 대상 (${tx.referenceId})`;
-  const settlement = settlementOf(tx.referenceId);
-  if (settlement) {
-    const method = SETTLEMENT_METHODS.find((m) => m.value === settlement.method)?.label ?? settlement.method;
-    return `PG 정산 입금: ${method} ${settlement.paidOn} 결제분 (${tx.referenceId})`;
-  }
   if (tx.eventType === "CLOSING_ENTRY") return `기간 마감: 손익을 이익잉여금으로 이월 (${tx.referenceId})`;
   if (tx.eventType === "ADJUSTING_ENTRY") return `결산 정리 분개 (${tx.referenceId})`;
   if (tx.eventType === "DEPOSIT_CHARGED") return `예치금 충전 (${tx.referenceId})`;

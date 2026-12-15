@@ -142,7 +142,7 @@ export function KanbanBoard({ data }: { data: BoardData }) {
                 ) : (
                   !c.add && (
                     <span
-                      title="주문·예치금 충전·결산 정리 분개·정산 입금·역분개·기간 마감 때 backend 가 기록합니다"
+                      title="주문(결제완료 직후 PG 정산 입금 포함)·예치금 충전·결산 정리 분개·역분개·기간 마감 때 backend 가 기록합니다"
                       className="border-2 border-nb-ink bg-nb-paper px-1.5 text-[11px] font-bold whitespace-nowrap"
                     >
                       자동

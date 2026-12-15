@@ -17,25 +17,14 @@ export const EVENT_TYPE_LABEL: Record<string, string> = {
   CREDIT_CARD_SETTLEMENT_RECEIVED: "카드 정산 입금",
   BANK_TRANSFER_SETTLEMENT_RECEIVED: "계좌이체 정산 입금",
   MOBILE_SETTLEMENT_RECEIVED: "휴대폰 정산 입금",
+  CREDIT_CARD_SETTLEMENT_CANCELLED: "카드 정산 회수",
+  MOBILE_SETTLEMENT_CANCELLED: "휴대폰 정산 회수",
   CLOSING_ENTRY: "기간 마감",
   REVERSAL: "역분개",
 };
 
-/** API 로 기록해서 역분개할 수 있는 이벤트 (주문 거래·마감 분개·역분개는 안 된다) */
-export const REVERSIBLE_EVENTS = new Set([
-  "DEPOSIT_CHARGED",
-  "ADJUSTING_ENTRY",
-  "CREDIT_CARD_SETTLEMENT_RECEIVED",
-  "BANK_TRANSFER_SETTLEMENT_RECEIVED",
-  "MOBILE_SETTLEMENT_RECEIVED",
-]);
-
-/** PG 정산 입금 결제수단과 미수금 계정 (backend LedgerEventType) */
-export const SETTLEMENT_METHODS = [
-  { value: "CARD", label: "카드", receivable: "카드 매출채권", code: "1111" },
-  { value: "BANK_TRANSFER", label: "계좌이체", receivable: "계좌이체 미수금", code: "1120" },
-  { value: "MOBILE", label: "휴대폰", receivable: "휴대폰 결제 미수금", code: "1130" },
-] as const;
+/** API 로 기록해서 역분개할 수 있는 이벤트 (주문 거래·PG 정산 입금·마감 분개·역분개는 안 된다) */
+export const REVERSIBLE_EVENTS = new Set(["DEPOSIT_CHARGED", "ADJUSTING_ENTRY"]);
 
 /** 결산 정리 분개 종류 (backend AdjustmentType 과 같은 계정) */
 export const ADJUSTMENT_TYPES = [
@@ -57,12 +46,6 @@ export function adjustmentLabel(tx: LedgerTransaction): string {
   const debit = tx.entries.find((e) => e.direction === "DEBIT")?.accountName;
   const credit = tx.entries.find((e) => e.direction === "CREDIT")?.accountName;
   return ADJUSTMENT_TYPES.find((t) => t.debit === debit && t.credit === credit)?.label ?? "결산 정리";
-}
-
-/** "settlement:CARD:2026-11-03" → { method: "CARD", paidOn: "2026-11-03" } (형식이 다르면 null) */
-export function settlementOf(referenceId: string): { method: string; paidOn: string } | null {
-  const m = /^settlement:([A-Z_]+):(\d{4}-\d{2}-\d{2})$/.exec(referenceId);
-  return m ? { method: m[1], paidOn: m[2] } : null;
 }
 
 export const ACCOUNT_TYPE_LABEL: Record<string, string> = {

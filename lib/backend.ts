@@ -157,49 +157,6 @@ export function postAdjustingEntry(
   });
 }
 
-/** 결제수단별 PG 정산 입금 이벤트 */
-export const SETTLEMENT_EVENT: Record<string, string> = {
-  CARD: "CREDIT_CARD_SETTLEMENT_RECEIVED",
-  BANK_TRANSFER: "BANK_TRANSFER_SETTLEMENT_RECEIVED",
-  MOBILE: "MOBILE_SETTLEMENT_RECEIVED",
-};
-
-/** 최근 PG 정산 입금 (결제수단별 최신 20건씩) */
-export async function getSettlements(): Promise<LedgerTransaction[]> {
-  const pages = await Promise.all(
-    Object.values(SETTLEMENT_EVENT).map((eventType) =>
-      call<Page<LedgerTransaction>>(`/api/v1/ledger/transactions?eventType=${eventType}&page=0&size=20`),
-    ),
-  );
-  return pages.flatMap((p) => p.content);
-}
-
-/**
- * PG 정산 입금 기록: 결제수단 미수금이 amount 만큼 줄고, 보통예금 amount - fee, 지급수수료 fee.
- * referenceId 는 데모 데이터와 같은 settlement:{결제수단}:{결제일} 형식. requestId 가 같으면 한 번만 기록된다.
- */
-export function postSettlement(
-  payMethod: string,
-  paidOn: string,
-  amount: number,
-  fee: number,
-  memo: string,
-  requestId: string,
-) {
-  return call<LedgerTransaction>("/api/v1/ledger/transactions", {
-    method: "POST",
-    body: JSON.stringify({
-      eventType: SETTLEMENT_EVENT[payMethod],
-      eventId: `settlement:${requestId}`,
-      referenceId: `settlement:${payMethod}:${paidOn}`,
-      effectiveAt: new Date().toISOString(),
-      amount,
-      fee,
-      memo: memo || null,
-    }),
-  });
-}
-
 /**
  * 역분개: 차변·대변을 바꾼 REVERSAL 을 기록한다. 한 거래는 한 번만 역분개되므로 다시 보내도 안전하다.
  * effectiveAt 이 null 이면 지금. 마감된 기간이면 409.
