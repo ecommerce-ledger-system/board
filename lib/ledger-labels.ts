@@ -47,9 +47,16 @@ export const ADJUSTMENT_TYPES = [
   { value: "BAD_DEBT_ALLOWANCE", label: "대손충당금 설정", debit: "대손상각비", credit: "대손충당금", hint: "미수금 중 못 받을 것으로 보는 금액", autoReverse: false },
 ] as const;
 
-export function adjustmentLabel(referenceId: string): string {
-  const type = referenceId.replace(/^adjustment:/, "");
-  return ADJUSTMENT_TYPES.find((t) => t.value === type)?.label ?? type;
+/**
+ * 정리 분개 종류 이름. 보드가 기록한 것은 referenceId(adjustment:{종류})로, 다른 곳(데모 데이터 등)에서 기록한 것은
+ * 차변·대변 계정으로 찾는다.
+ */
+export function adjustmentLabel(tx: LedgerTransaction): string {
+  const byReference = ADJUSTMENT_TYPES.find((t) => `adjustment:${t.value}` === tx.referenceId);
+  if (byReference) return byReference.label;
+  const debit = tx.entries.find((e) => e.direction === "DEBIT")?.accountName;
+  const credit = tx.entries.find((e) => e.direction === "CREDIT")?.accountName;
+  return ADJUSTMENT_TYPES.find((t) => t.debit === debit && t.credit === credit)?.label ?? "결산 정리";
 }
 
 /** "settlement:CARD:2026-11-03" → { method: "CARD", paidOn: "2026-11-03" } (형식이 다르면 null) */

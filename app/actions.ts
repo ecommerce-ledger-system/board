@@ -8,6 +8,7 @@ import {
   createOrder,
   getAccountLedger,
   getAdjustingEntries,
+  getAdjustmentReversals,
   getMemberAccount,
   getTrialBalance,
   joinMember,
@@ -155,17 +156,27 @@ export async function loadTrialBalance(adjusted: boolean): Promise<
   }
 }
 
-/** 결산 정리 분개 모달: 기록한 정리 분개와 미수금 잔액 (대손충당금 금액을 정할 때 본다) */
+/**
+ * 결산 정리 분개 모달: 기록한 정리 분개, 그 역분개(자동 역분개 포함)와 미수금 잔액 (대손충당금 금액을 정할 때 본다).
+ * 역분개는 최근 역분개 100건 안에서 정리 분개를 되돌린 것만 고른다.
+ */
 export async function loadAdjustments(): Promise<
-  { ok: true; entries: LedgerTransaction[]; receivables: number; allowance: number } | { ok: false; message: string }
+  | { ok: true; entries: LedgerTransaction[]; reversals: LedgerTransaction[]; receivables: number; allowance: number }
+  | { ok: false; message: string }
 > {
   try {
-    const [entries, accounts] = await Promise.all([getAdjustingEntries(), getTrialBalance(true)]);
+    const [entries, reversals, accounts] = await Promise.all([
+      getAdjustingEntries(),
+      getAdjustmentReversals(),
+      getTrialBalance(true),
+    ]);
+    const adjustingIds = new Set(entries.content.map((t) => t.transactionId));
     const balanceOf = (codes: string[]) =>
       accounts.filter((a) => codes.includes(a.accountCode)).reduce((sum, a) => sum + a.balance, 0);
     return {
       ok: true,
       entries: entries.content,
+      reversals: reversals.content.filter((t) => t.reversalOf !== null && adjustingIds.has(t.reversalOf)),
       receivables: balanceOf(["1111", "1120", "1130"]),
       allowance: balanceOf(["1119"]),
     };
@@ -180,14 +191,15 @@ export async function recordAdjustment(prev: ActionState, form: FormData): Promi
   const amount = positiveInt(form, "amount");
   const memo = text(form, "memo");
   const requestId = text(form, "requestId");
+  const autoReverse = form.get("autoReverse") === "on";
   const type = ADJUSTMENT_TYPES.find((t) => t.value === adjustmentType);
   if (!type) return fail(prev, "정리 분개 종류를 고르세요.");
   if (!amount) return fail(prev, "금액은 1원 이상이어야 합니다.");
   if (memo.length > 200) return fail(prev, "메모는 200자까지 쓸 수 있어요.");
   if (!/^[0-9a-f-]{36}$/.test(requestId)) return fail(prev, "요청 id 가 올바르지 않습니다. 모달을 다시 열어 주세요.");
   try {
-    await postAdjustingEntry(type.value, amount, memo, requestId, false);
-    return done(prev, `${type.label} ${amount.toLocaleString()}원 기록`);
+    await postAdjustingEntry(type.value, amount, memo, requestId, autoReverse);
+    return done(prev, `${type.label} ${amount.toLocaleString()}원 기록${autoReverse ? " (다음 달 1일 자동 역분개)" : ""}`);
   } catch (e) {
     return fail(prev, errorMessage(e));
   }

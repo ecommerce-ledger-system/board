@@ -4,14 +4,8 @@ import { useEffect, useState } from "react";
 import { loadAdjustments, loadTrialBalance } from "@/app/actions";
 import { adjustmentLabel } from "@/lib/ledger-labels";
 import type { LedgerAccount, LedgerTransaction } from "@/lib/types";
-import { won } from "./format";
-import { AdjustmentForm } from "./forms";
-
-/** "2026-12-11T07:56:44.639Z" → "2026-12-11 07:56" (서버 시각 그대로, UTC) */
-function minute(value: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value);
-  return m ? `${m[1]} ${m[2]}` : value;
-}
+import { kstTime, won } from "./format";
+import { AdjustmentForm, ReverseButton } from "./forms";
 
 function Notice({ children }: { children: React.ReactNode }) {
   return (
@@ -22,7 +16,7 @@ function Notice({ children }: { children: React.ReactNode }) {
 type AdjustLoad =
   | { state: "loading" }
   | { state: "error"; message: string }
-  | { state: "done"; entries: LedgerTransaction[]; receivables: number; allowance: number };
+  | { state: "done"; entries: LedgerTransaction[]; reversals: LedgerTransaction[]; receivables: number; allowance: number };
 
 /** 결산 정리 분개: 기록 폼과 지금까지 기록한 정리 분개 */
 export function AdjustingEntries() {
@@ -42,7 +36,8 @@ export function AdjustingEntries() {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm font-semibold">
-        수정 전 시산표에 빠진 발생주의 항목과 가치 변동을 결산 때 추가로 기록해요. 기록한 분개는 지울 수 없으니, 잘못 넣었으면 반대 종류로 상쇄하세요.
+        수정 전 시산표에 빠진 발생주의 항목과 가치 변동을 결산 때 추가로 기록해요. 기록한 분개는 지울 수 없으니, 잘못 넣었으면
+        목록에서 역분개하세요. 정리 분개는 기준 시각(한국 시간)이 속한 달의 결산에 들어가요.
       </p>
       {load.state === "done" && (
         <p className="border-[3px] border-nb-ink bg-nb-bg px-3 py-2 text-sm font-semibold">
@@ -67,44 +62,91 @@ export function AdjustingEntries() {
         />
       </section>
 
-      <h3 className="text-sm font-bold">기록한 정리 분개 {load.state === "done" ? `(${load.entries.length})` : ""}</h3>
+      <h3 className="text-sm font-bold">
+        기록한 정리 분개 {load.state === "done" ? `(${load.entries.length}, 역분개 ${load.reversals.length})` : ""}
+      </h3>
       {load.state === "loading" && <p className="text-sm font-semibold">불러오는 중…</p>}
       {load.state === "error" && <Notice>불러오지 못했어요. {load.message}</Notice>}
       {load.state === "done" &&
         (load.entries.length === 0 ? (
           <Notice>아직 기록한 정리 분개가 없어요.</Notice>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-[3px] border-nb-ink text-sm [&_td]:px-2 [&_th]:px-2 [&_th]:whitespace-nowrap">
-              <thead className="bg-nb-bg">
-                <tr className="border-b-[3px] border-nb-ink text-left">
-                  <th scope="col" className="py-2">기록 시각 (UTC)</th>
-                  <th scope="col" className="py-2">종류</th>
-                  <th scope="col" className="py-2">차변 / 대변</th>
-                  <th scope="col" className="py-2 text-right">금액</th>
-                  <th scope="col" className="py-2">메모</th>
-                </tr>
-              </thead>
-              <tbody>
-                {load.entries.map((t) => {
-                  const debit = t.entries.find((e) => e.direction === "DEBIT");
-                  const credit = t.entries.find((e) => e.direction === "CREDIT");
-                  return (
-                    <tr key={t.transactionId} className="border-b-2 border-nb-ink">
-                      <td className="py-1.5 font-mono text-xs whitespace-nowrap">{minute(t.recordedAt)}</td>
-                      <td className="py-1.5 font-semibold whitespace-nowrap">{adjustmentLabel(t.referenceId)}</td>
-                      <td className="py-1.5">
-                        {debit?.accountName} / {credit?.accountName}
-                      </td>
-                      <td className="py-1.5 text-right font-mono whitespace-nowrap">{won(debit?.amount ?? 0)}</td>
-                      <td className="py-1.5">{t.memo ?? ""}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <AdjustmentTable
+            entries={load.entries}
+            reversals={load.reversals}
+            onReversed={(message) => {
+              setNotice(message);
+              setVersion((v) => v + 1);
+            }}
+          />
         ))}
+    </div>
+  );
+}
+
+/**
+ * 정리 분개와 그 역분개를 기준 시각 최신순으로 한 표에 보여준다.
+ * 아직 되돌리지 않은 정리 분개에는 역분개 버튼이 붙는다.
+ */
+function AdjustmentTable({
+  entries,
+  reversals,
+  onReversed,
+}: {
+  entries: LedgerTransaction[];
+  reversals: LedgerTransaction[];
+  onReversed: (message: string) => void;
+}) {
+  const reversalOf = new Map(reversals.map((r) => [r.reversalOf, r]));
+  const byId = new Map(entries.map((t) => [t.transactionId, t]));
+  const rows = [...entries, ...reversals].sort(
+    (a, b) => b.effectiveAt.localeCompare(a.effectiveAt) || b.transactionId - a.transactionId,
+  );
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-[3px] border-nb-ink text-sm [&_td]:px-2 [&_th]:px-2 [&_th]:whitespace-nowrap">
+        <thead className="bg-nb-bg">
+          <tr className="border-b-[3px] border-nb-ink text-left">
+            <th scope="col" className="py-2">기준 시각</th>
+            <th scope="col" className="py-2">종류</th>
+            <th scope="col" className="py-2">차변 / 대변</th>
+            <th scope="col" className="py-2 text-right">금액</th>
+            <th scope="col" className="py-2">메모</th>
+            <th scope="col" className="py-2 text-right">역분개</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((t) => {
+            const debit = t.entries.find((e) => e.direction === "DEBIT");
+            const credit = t.entries.find((e) => e.direction === "CREDIT");
+            const original = t.reversalOf !== null ? byId.get(t.reversalOf) : undefined;
+            const reversedBy = reversalOf.get(t.transactionId);
+            return (
+              <tr key={t.transactionId} className={`border-b-2 border-nb-ink ${original ? "bg-nb-bg/60" : ""}`}>
+                <td className="py-1.5 font-mono text-xs whitespace-nowrap">{kstTime(t.effectiveAt, false)}</td>
+                <td className="py-1.5 font-semibold whitespace-nowrap">
+                  {original ? `↩ ${adjustmentLabel(original)} 역분개` : adjustmentLabel(t)}
+                  <span className="ml-1 font-mono text-xs text-nb-ink/60">#{t.transactionId}</span>
+                </td>
+                <td className="py-1.5">
+                  {debit?.accountName} / {credit?.accountName}
+                </td>
+                <td className="py-1.5 text-right font-mono whitespace-nowrap">{won(debit?.amount ?? 0)}</td>
+                <td className="py-1.5">{t.memo ?? ""}</td>
+                <td className="py-1.5 text-right">
+                  {original ? (
+                    <span className="font-mono text-xs">#{original.transactionId} 되돌림</span>
+                  ) : reversedBy ? (
+                    <span className="font-mono text-xs">#{reversedBy.transactionId} 로 되돌림</span>
+                  ) : (
+                    <ReverseButton transactionId={t.transactionId} onDone={onReversed} />
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
