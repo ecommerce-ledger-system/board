@@ -17,6 +17,7 @@ import {
   getAdjustingEntries,
   getReversals,
   getMemberAccount,
+  getOrderTransactions,
   getSettlements,
   postSettlement,
   getTrialBalance,
@@ -374,5 +375,18 @@ export async function resetAllData(): Promise<{ ok: true } | { ok: false; messag
     return { ok: true };
   } catch (e) {
     return { ok: false, message: demoError(e) };
+  }
+}
+
+/**
+ * 한 주문의 원장 거래 (최대 100건). 보드는 최근 거래 100건만 불러오므로 주문·이력 상세는 이것으로 본다.
+ * 읽기 전용이라 보드를 다시 그리지 않는다.
+ */
+export async function loadOrderTransactions(orderNo: number): Promise<Loaded<LedgerTransaction[]>> {
+  if (!Number.isSafeInteger(orderNo) || orderNo <= 0) return { ok: false, message: "주문 번호가 올바르지 않습니다." };
+  try {
+    return { ok: true, data: (await getOrderTransactions(orderNo)).content };
+  } catch (e) {
+    return { ok: false, message: errorMessage(e) };
   }
 }
