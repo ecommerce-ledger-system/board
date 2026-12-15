@@ -9,7 +9,7 @@ import { HowTo } from "./HowTo";
 import { PeriodClosing } from "./Periods";
 import { Settlements } from "./Settlement";
 import type { LedgerAccount } from "@/lib/types";
-import { won } from "./format";
+import { kstTime, won } from "./format";
 import { Modal } from "./Modal";
 
 type Panel = "howto" | "demo" | "settle" | "before" | "adjust" | "after" | "statements" | "period";
@@ -64,12 +64,6 @@ type Load =
   | { state: "loading" }
   | { state: "error"; message: string }
   | { state: "done"; accounts: LedgerAccount[]; before: LedgerAccount[] | null; at: string };
-
-/** "2026-12-11T07:56:44.639Z" → "2026-12-11 07:56:44 UTC" (다른 화면처럼 서버 시각 그대로) */
-function utc(value: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/.exec(value);
-  return m ? `${m[1]} ${m[2]} UTC` : value;
-}
 
 /**
  * 합계잔액시산표: 계정별 차변·대변 합계와 잔액.
@@ -145,7 +139,7 @@ function TrialBalance({ adjusted }: { adjusted: boolean }) {
               : ""
             : "결산 정리 분개 반영 전"}
         </span>
-        <span className="ml-auto font-mono text-xs text-nb-ink/60">기준 {utc(load.at)}</span>
+        <span className="ml-auto font-mono text-xs text-nb-ink/60">기준 {kstTime(load.at)}</span>
       </div>
 
       <div className="overflow-x-auto">
