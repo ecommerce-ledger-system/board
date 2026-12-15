@@ -41,11 +41,10 @@ npm run dev   # http://localhost:3000
 - 제목 오른쪽 버튼
   - 데모 데이터: `POST /api/v1/admin/demo-data` 로 지난달 1일 ~ 지금의 데이터를 만들고(데이터가 있으면 `409`), `DELETE /api/v1/admin/demo-data` 로 전체 초기화합니다. 초기화는 API 로 넣은 데이터까지 지우므로 확인 칸을 체크하고 한 번 더 묻습니다. 데모 API 를 끈 backend(`404`)에는 설정을 확인하라고 안내합니다.
   - PG 정산 입금: 결제수단·결제일·정산 대상 금액·수수료를 `POST /api/v1/ledger/transactions` (`CREDIT_CARD_` / `BANK_TRANSFER_` / `MOBILE_SETTLEMENT_RECEIVED`, `referenceId` = `settlement:{결제수단}:{결제일}`) 로 기록합니다. 실입금액과 분개, 결제수단별 미수금 잔액을 보여주고, 최근 정산 입금을 목록에서 역분개할 수 있습니다.
-  - 시산표 작성 / 수정 후 시산표 작성: `GET /api/v1/ledger/trial-balance?adjusted=false|true`. 기간 구분 없이 지금까지 전체입니다. 차변·대변 합계와 잔액, 균형 여부, 수정 후에는 정리 분개로 바뀐 계정을 표시합니다.
-  - 결산 정리 분개: 종류 5가지(미수수익·미지급비용·선급비용·선수수익·대손충당금)와 금액을 `POST /api/v1/ledger/transactions` (`ADJUSTING_ENTRY`) 로 기록합니다. `autoReverse`(다음 달 1일 자동 역분개)는 미수수익·미지급비용에서 기본으로 켜집니다. 기록한 정리 분개와 그 역분개를 함께 보여주고, 되돌리지 않은 것은 바로 역분개할 수 있습니다.
+  - 결산 정리 분개: 결산할 달, 종류 5가지(미수수익·미지급비용·선급비용·선수수익·대손충당금)와 금액을 `POST /api/v1/ledger/transactions` (`ADJUSTING_ENTRY`) 로 기록합니다. 기준 시각(`effectiveAt`)은 지난 달이면 그 달 말일 23:59:59.999(한국 시간), 이번 달이면 지금입니다. 고를 수 있는 달은 가장 최근에 마감한 달 뒤부터 이번 달까지입니다. `autoReverse`(다음 달 1일 자동 역분개)는 미수수익·미지급비용에서 기본으로 켜집니다. 기록한 정리 분개와 그 역분개를 함께 보여주고, 되돌리지 않은 것은 바로 역분개할 수 있습니다.
   - 재무제표 작성: 달을 골라 기간 시산표(`GET /api/v1/ledger/periods/{yyyy-MM}/trial-balance`)로 그 달 손익계산서와 그 달 말 재무상태표를 만듭니다. 마감 전 달은 당기순이익(과 앞 달 미마감 손익)을 자본에 따로 더합니다.
-  - 기간 마감: 달을 골라 기간 시산표(기초, 기간 차변·대변, 수정 전·후, 마감 후 기말, 정리·마감 분개 몫)를 보고 `POST …/periods/{p}/close` 로 마감, `…/reopen` 으로 마감 취소합니다. 마감한 기간은 `GET /api/v1/ledger/periods`. 끝나지 않은 달의 마감과 가장 최근에 마감하지 않은 달의 취소는 버튼을 막고, 그 밖의 거절은 backend 메시지를 보여줍니다.
-- 칸과 상세의 시각은 서버 기준(UTC)이고, 회계 기간은 한국 시간 기준 한 달이라 기간 화면(정리 분개·정산 입금 목록, 기간 시산표)은 한국 시간으로 보여줍니다.
+  - 기간 마감: 달을 골라 기간 시산표(기초, 기간 차변·대변, 수정 전·후, 마감 후 기말, 정리·마감 분개 몫)를 보고 (수정 전·후 시산표는 이 표의 열로 봅니다) `POST …/periods/{p}/close` 로 마감, `…/reopen` 으로 마감 취소합니다. 마감한 기간은 `GET /api/v1/ledger/periods`. 끝나지 않은 달의 마감과 가장 최근에 마감하지 않은 달의 취소는 버튼을 막고, 그 밖의 거절은 backend 메시지를 보여줍니다.
+- 시각은 모두 한국 시간(KST)으로 보여줍니다. 회계 기간도 한국 시간 기준 한 달입니다.
 
 | 경로 | 내용 |
 |---|---|
@@ -56,7 +55,7 @@ npm run dev   # http://localhost:3000
 | `components/forms.tsx` | 회원 추가, 주문 추가, 주문 상태 변경, 예치금 충전, 결산 정리 분개, PG 정산 입금, 역분개 폼 |
 | `components/cards.tsx` / `details.tsx` | 칸의 카드 / 카드를 누르면 뜨는 상세 |
 | `lib/order-rules.ts` | 주문 상태 전이표, 상태·결제수단 표시 이름, 수수료 미리보기 |
-| `components/ClosingToolbar.tsx` / `Closing.tsx` | 제목 옆 버튼과 시산표 / 결산 정리 분개, 재무제표 |
+| `components/ClosingToolbar.tsx` / `Closing.tsx` | 제목 옆 버튼 / 결산 정리 분개, 재무제표 |
 | `components/Periods.tsx` | 기간 선택, 기간 시산표, 기간 마감·마감 취소 |
 | `components/Settlement.tsx` / `DemoData.tsx` | PG 정산 입금 / 데모 데이터 생성·초기화 |
 | `lib/ledger-labels.ts` | 원장 이벤트·계정 종류·정리 분개 종류·정산 결제수단 표시 이름, 역분개할 수 있는 이벤트 |
