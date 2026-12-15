@@ -43,3 +43,23 @@ export function kstDate(value: Date): string {
   const p = Object.fromEntries(KST_PARTS.formatToParts(value).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day}`;
 }
+
+/** "2026-11" 부터 "2027-01" 까지의 달 (오래된 것부터). 형식이 틀리면 빈 배열 */
+export function monthsBetween(from: string, to: string): string[] {
+  const parse = (v: string) => {
+    const m = /^(\d{4})-(\d{2})$/.exec(v);
+    return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null;
+  };
+  const a = parse(from);
+  const b = parse(to);
+  if (a === null || b === null) return [];
+  const months: string[] = [];
+  for (let i = a; i <= b; i++) months.push(`${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`);
+  return months;
+}
+
+/** "2026-11" 의 다음 달 */
+export function nextMonth(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}

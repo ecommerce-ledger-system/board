@@ -6,7 +6,12 @@ import {
   changeOrderStatus,
   chargeDeposit,
   createOrder,
+  closePeriod,
   getAccountLedger,
+  getClosedPeriods,
+  getFirstTransaction,
+  getPeriodTrialBalance,
+  reopenPeriod,
   getAdjustingEntries,
   getReversals,
   getMemberAccount,
@@ -19,7 +24,15 @@ import {
 } from "@/lib/backend";
 import { ADJUSTMENT_TYPES, eventLabel, SETTLEMENT_METHODS } from "@/lib/ledger-labels";
 import { STATUS_LABEL } from "@/lib/order-rules";
-import type { AccountLedger, ActionState, LedgerAccount, LedgerTransaction, OrderStatus } from "@/lib/types";
+import type {
+  AccountingPeriod,
+  AccountLedger,
+  ActionState,
+  LedgerAccount,
+  LedgerTransaction,
+  OrderStatus,
+  PeriodTrialBalance,
+} from "@/lib/types";
 
 // 로컬 개발용 보드. 인증은 없고, 검증과 구매자/판매자 규칙은 backend 가 판단한다. 여기서는 입력만 확인한다.
 
@@ -276,5 +289,57 @@ export async function recordSettlement(prev: ActionState, form: FormData): Promi
     return done(prev, `${method.label} 정산 입금 ${(amount - fee).toLocaleString()}원 기록 (수수료 ${fee.toLocaleString()}원)`);
   } catch (e) {
     return fail(prev, errorMessage(e));
+  }
+}
+
+type Loaded<T> = { ok: true; data: T } | { ok: false; message: string };
+
+const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/**
+ * 기간 화면: 마감한 기간과, 처음 기록한 거래의 시각(달 목록을 만든다), 지금 시각.
+ * 처음 거래는 처음 "기록한" 거래라 effectiveAt 이 가장 이른 거래와 다를 수 있다 (대개 같다).
+ */
+export async function loadPeriods(): Promise<
+  Loaded<{ closed: AccountingPeriod[]; firstEffectiveAt: string | null; now: string }>
+> {
+  try {
+    const [closed, first] = await Promise.all([getClosedPeriods(), getFirstTransaction()]);
+    return { ok: true, data: { closed, firstEffectiveAt: first?.effectiveAt ?? null, now: new Date().toISOString() } };
+  } catch (e) {
+    return { ok: false, message: errorMessage(e) };
+  }
+}
+
+export async function loadPeriodTrialBalance(period: string): Promise<Loaded<PeriodTrialBalance>> {
+  if (!PERIOD.test(period)) return { ok: false, message: "기간 형식이 올바르지 않습니다 (예: 2026-11)." };
+  try {
+    return { ok: true, data: await getPeriodTrialBalance(period) };
+  } catch (e) {
+    return { ok: false, message: errorMessage(e) };
+  }
+}
+
+/** 기간 마감 (마감 분개 기록). 원장 칸에 마감 분개가 생기므로 보드를 다시 그린다 */
+export async function closeAccountingPeriod(period: string): Promise<Loaded<PeriodTrialBalance>> {
+  if (!PERIOD.test(period)) return { ok: false, message: "기간 형식이 올바르지 않습니다 (예: 2026-11)." };
+  try {
+    const data = await closePeriod(period);
+    refresh();
+    return { ok: true, data };
+  } catch (e) {
+    return { ok: false, message: errorMessage(e) };
+  }
+}
+
+/** 기간 마감 취소 (가장 최근에 마감한 기간만). 마감 분개의 역분개가 생기므로 보드를 다시 그린다 */
+export async function reopenAccountingPeriod(period: string): Promise<Loaded<PeriodTrialBalance>> {
+  if (!PERIOD.test(period)) return { ok: false, message: "기간 형식이 올바르지 않습니다 (예: 2026-11)." };
+  try {
+    const data = await reopenPeriod(period);
+    refresh();
+    return { ok: true, data };
+  } catch (e) {
+    return { ok: false, message: errorMessage(e) };
   }
 }

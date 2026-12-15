@@ -215,6 +215,14 @@ export function getOrderTransactions(orderNo: number) {
   return call<Page<LedgerTransaction>>(`/api/v1/ledger/transactions?referenceId=order:${orderNo}&page=0&size=100`);
 }
 
+/** 처음 기록한 원장 거래 (거래가 없으면 null). 목록이 id 역순이라 마지막 페이지의 한 건이다 */
+export async function getFirstTransaction(): Promise<LedgerTransaction | null> {
+  const head = await call<Page<LedgerTransaction>>("/api/v1/ledger/transactions?page=0&size=1");
+  if (head.totalElements === 0) return null;
+  const last = await call<Page<LedgerTransaction>>(`/api/v1/ledger/transactions?page=${head.totalElements - 1}&size=1`);
+  return last.content[0] ?? null;
+}
+
 /** 마감한 회계 기간 (최신순) */
 export function getClosedPeriods() {
   return call<AccountingPeriod[]>("/api/v1/ledger/periods");
