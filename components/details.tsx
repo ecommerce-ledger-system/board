@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { loadAccountLedger, loadMemberDeposit } from "@/app/actions";
-import { ACCOUNT_TYPE_LABEL, amountOf, eventLabel, idOf } from "@/lib/ledger-labels";
+import { ACCOUNT_TYPE_LABEL, amountOf, eventLabel, idOf, REVERSIBLE_EVENTS, SETTLEMENT_METHODS, settlementOf } from "@/lib/ledger-labels";
 import { PAY_METHOD_LABEL } from "@/lib/order-rules";
 import type { AccountEntry, AccountLedger, LedgerAccount, LedgerEntry, LedgerTransaction, Member, Order, OrderHistory } from "@/lib/types";
 import { DirectionBadge } from "./DirectionBadge";
-import { shortTime, won } from "./format";
-import { DepositChargeForm, HistoryForm } from "./forms";
+import { kstTime, shortTime, won } from "./format";
+import { DepositChargeForm, HistoryForm, ReverseForm } from "./forms";
 import { StatusBadge } from "./StatusBadge";
 
 // 카드 클릭 시 상세 모달 본문. 보드가 이미 받은 데이터만으로 그린다.
@@ -438,23 +438,56 @@ function TransactionLine({ tx, onOpen }: { tx: LedgerTransaction; onOpen: () => 
   );
 }
 
+/** 주문이 아닌 거래의 근거 설명 */
+function basisOf(tx: LedgerTransaction): string {
+  if (tx.eventType === "REVERSAL") return `역분개: 원 거래 #${tx.reversalOf} 와 같은 대상 (${tx.referenceId})`;
+  const settlement = settlementOf(tx.referenceId);
+  if (settlement) {
+    const method = SETTLEMENT_METHODS.find((m) => m.value === settlement.method)?.label ?? settlement.method;
+    return `PG 정산 입금: ${method} ${settlement.paidOn} 결제분 (${tx.referenceId})`;
+  }
+  if (tx.eventType === "CLOSING_ENTRY") return `기간 마감: 손익을 이익잉여금으로 이월 (${tx.referenceId})`;
+  if (tx.eventType === "ADJUSTING_ENTRY") return `결산 정리 분개 (${tx.referenceId})`;
+  if (tx.eventType === "DEPOSIT_CHARGED") return `예치금 충전 (${tx.referenceId})`;
+  return `${tx.referenceId} (주문이 아닌 거래)`;
+}
+
 export function TransactionDetail({
   tx,
+  transactions,
   order,
   history,
   onOpenOrder,
   onOpenHistory,
+  onOpenTransaction,
   onOpenEntry,
   onOpenAccount,
+  onReversed,
 }: {
   tx: LedgerTransaction;
+  /** 보드가 불러온 거래 (역분개 관계를 찾는다) */
+  transactions: LedgerTransaction[];
   order: Order | undefined;
   history: OrderHistory | undefined;
   onOpenOrder: (no: number) => void;
   onOpenHistory: (id: number) => void;
+  onOpenTransaction: (id: number) => void;
   onOpenEntry: (id: number) => void;
   onOpenAccount: (id: number) => void;
+  onReversed: (message: string) => void;
 }) {
+  // 이 거래를 되돌린 역분개 (보드가 불러온 최근 거래 안에서)
+  const reversedBy = transactions.find((t) => t.reversalOf === tx.transactionId);
+  const original = tx.reversalOf !== null ? transactions.find((t) => t.transactionId === tx.reversalOf) : undefined;
+  const reversible = REVERSIBLE_EVENTS.has(tx.eventType) && !reversedBy;
+  const txLink = (id: number, known: boolean) =>
+    known ? (
+      <button type="button" onClick={() => onOpenTransaction(id)} className="font-mono font-bold underline">
+        #{id}
+      </button>
+    ) : (
+      <span className="font-mono">#{id} (보드에 불러온 거래가 아님)</span>
+    );
   return (
     <div>
       <Rows>
@@ -471,11 +504,19 @@ export function TransactionDetail({
           {tx.referenceId}
         </Row>
         <Row label="effective_at" mono>
-          {fullTime(tx.effectiveAt)}
+          {fullTime(tx.effectiveAt)} <span className="text-xs text-nb-ink/60">({kstTime(tx.effectiveAt)})</span>
         </Row>
         <Row label="recorded_at" mono>
           {fullTime(tx.recordedAt)}
         </Row>
+        {tx.memo && <Row label="memo">{tx.memo}</Row>}
+        {tx.reversalOf !== null && <Row label="reversal_of">{txLink(tx.reversalOf, original !== undefined)}</Row>}
+        {reversedBy && (
+          <Row label="역분개됨">
+            {txLink(reversedBy.transactionId, true)}{" "}
+            <span className="font-mono text-xs text-nb-ink/60">({kstTime(reversedBy.effectiveAt)})</span>
+          </Row>
+        )}
       </Rows>
 
       <SectionTitle>분개 ({tx.entries.length})</SectionTitle>
@@ -490,7 +531,7 @@ export function TransactionDetail({
             <Empty>
               {idOf(tx.referenceId, "order") !== null
                 ? `${tx.referenceId} 는 보드에 불러온 주문이 아니에요.`
-                : `${tx.referenceId} (주문이 아닌 거래: 예치금 충전·결산 정리 분개)`}
+                : basisOf(tx)}
             </Empty>
           </li>
         )}
@@ -510,6 +551,23 @@ export function TransactionDetail({
           </li>
         )}
       </ul>
+
+      {reversible && (
+        <>
+          <SectionTitle>역분개</SectionTitle>
+          <p className="mb-3 text-sm font-semibold text-nb-ink/70">
+            원장 기록은 지우거나 고칠 수 없어요. 차변·대변을 바꾼 같은 금액의 거래를 기록해 되돌려요. 한 거래는 한 번만 역분개돼요.
+          </p>
+          <ReverseForm transactionId={tx.transactionId} onDone={onReversed} />
+        </>
+      )}
+      {REVERSIBLE_EVENTS.has(tx.eventType) || tx.eventType === "REVERSAL" ? null : (
+        <p className="mt-5 text-xs font-semibold text-nb-ink/60">
+          {tx.eventType === "CLOSING_ENTRY"
+            ? "마감 분개는 역분개할 수 없어요. 결산 → 기간 마감에서 마감을 취소하세요."
+            : "주문 거래는 역분개할 수 없어요. 주문 상태를 바꾸면 backend 가 기록해요."}
+        </p>
+      )}
     </div>
   );
 }

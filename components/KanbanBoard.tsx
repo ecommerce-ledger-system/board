@@ -133,7 +133,7 @@ export function KanbanBoard({ data }: { data: BoardData }) {
                 ) : (
                   !c.add && (
                     <span
-                      title="주문·예치금 충전·결산 정리 분개 때 backend 가 기록합니다"
+                      title="주문·예치금 충전·결산 정리 분개·정산 입금·역분개·기간 마감 때 backend 가 기록합니다"
                       className="border-2 border-nb-ink bg-nb-paper px-1.5 text-[11px] font-bold whitespace-nowrap"
                     >
                       자동
@@ -288,12 +288,15 @@ function DetailModal({
       content = (
         <TransactionDetail
           tx={tx}
+          transactions={transactions}
           order={orders.find((o) => o.no === orderNo)}
           history={histories.find((h) => h.id === historyId)}
           onOpenOrder={onOpenOrder}
           onOpenHistory={onOpenHistory}
+          onOpenTransaction={onOpenTransaction}
           onOpenEntry={onOpenEntry}
           onOpenAccount={onOpenAccount}
+          onReversed={onToast}
         />
       );
     }

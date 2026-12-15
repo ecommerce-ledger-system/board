@@ -1,7 +1,15 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { addHistory, addMember, addOrder, chargeMemberDeposit, loadMemberDeposit, recordAdjustment } from "@/app/actions";
+import {
+  addHistory,
+  addMember,
+  addOrder,
+  chargeMemberDeposit,
+  loadMemberDeposit,
+  recordAdjustment,
+  reverseLedgerTransaction,
+} from "@/app/actions";
 import { ADJUSTMENT_TYPES } from "@/lib/ledger-labels";
 import { feeOf, nextStatuses, PAY_METHOD_LABEL, STATUS_LABEL } from "@/lib/order-rules";
 import type { ActionState, Member, Order, OrderStatus, PayMethod } from "@/lib/types";
@@ -273,6 +281,31 @@ export function AdjustmentForm({ onDone }: { onDone: (message: string) => void }
       <ErrorMessage state={state} />
       <Submit pending={pending} color="bg-nb-yellow">
         정리 분개 기록
+      </Submit>
+    </form>
+  );
+}
+
+/**
+ * 역분개 (거래 상세 모달용). 차변·대변을 바꾼 같은 금액의 REVERSAL 을 기록한다.
+ * 기준 시각은 한국 시간으로 입력하고, 비우면 지금이다. 마감된 기간이면 backend 가 409 로 거절한다.
+ */
+export function ReverseForm({ transactionId, onDone }: { transactionId: number; onDone: (message: string) => void }) {
+  const { state, formAction, pending } = useFormAction(reverseLedgerTransaction, onDone);
+  return (
+    <form action={formAction} className="flex flex-col gap-3">
+      <input type="hidden" name="transactionId" value={transactionId} />
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="기준 시각 (한국 시간, 선택)" htmlFor="r-at" hint="비우면 지금. 마감된 달은 안 돼요.">
+          <input id="r-at" name="effectiveAt" type="datetime-local" className="nb-field font-mono" />
+        </Field>
+        <Field label="메모 (선택)" htmlFor="r-memo">
+          <input id="r-memo" name="memo" type="text" maxLength={200} placeholder="예: 중복 충전 취소" className="nb-field" />
+        </Field>
+      </div>
+      <ErrorMessage state={state} />
+      <Submit pending={pending} color="bg-nb-orange">
+        역분개
       </Submit>
     </form>
   );

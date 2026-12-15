@@ -12,8 +12,9 @@ import {
   getTrialBalance,
   joinMember,
   postAdjustingEntry,
+  reverseTransaction,
 } from "@/lib/backend";
-import { ADJUSTMENT_TYPES } from "@/lib/ledger-labels";
+import { ADJUSTMENT_TYPES, eventLabel } from "@/lib/ledger-labels";
 import { STATUS_LABEL } from "@/lib/order-rules";
 import type { AccountLedger, ActionState, LedgerAccount, LedgerTransaction, OrderStatus } from "@/lib/types";
 
@@ -187,6 +188,33 @@ export async function recordAdjustment(prev: ActionState, form: FormData): Promi
   try {
     await postAdjustingEntry(type.value, amount, memo, requestId, false);
     return done(prev, `${type.label} ${amount.toLocaleString()}원 기록`);
+  } catch (e) {
+    return fail(prev, errorMessage(e));
+  }
+}
+
+/**
+ * 화면의 datetime-local 값("2026-12-01T00:00")을 한국 시간으로 보고 ISO 시각으로 바꾼다. 빈 칸은 null (backend 가 지금으로 본다).
+ * 형식이 틀리면 undefined.
+ */
+function kstDateTime(form: FormData, key: string): string | null | undefined {
+  const raw = text(form, key);
+  if (raw === "") return null;
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2})?$/.exec(raw);
+  return m ? `${m[1]}T${m[2]}${m[3] ?? ":00"}+09:00` : undefined;
+}
+
+/** 역분개 (backend REVERSAL). 한 거래는 한 번만 역분개되므로 다시 보내도 안전하다 */
+export async function reverseLedgerTransaction(prev: ActionState, form: FormData): Promise<ActionState> {
+  const transactionId = positiveInt(form, "transactionId");
+  const effectiveAt = kstDateTime(form, "effectiveAt");
+  const memo = text(form, "memo");
+  if (!transactionId) return fail(prev, "거래 id 가 올바르지 않습니다.");
+  if (effectiveAt === undefined) return fail(prev, "기준 시각 형식이 올바르지 않습니다.");
+  if (memo.length > 200) return fail(prev, "메모는 200자까지 쓸 수 있어요.");
+  try {
+    const reversal = await reverseTransaction(transactionId, effectiveAt, memo);
+    return done(prev, `거래 #${transactionId} 역분개 → #${reversal.transactionId} (${eventLabel(reversal.eventType)})`);
   } catch (e) {
     return fail(prev, errorMessage(e));
   }
