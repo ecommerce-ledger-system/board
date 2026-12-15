@@ -6,19 +6,13 @@ import { ACCOUNT_TYPE_LABEL, amountOf, eventLabel, idOf, REVERSIBLE_EVENTS, SETT
 import { PAY_METHOD_LABEL } from "@/lib/order-rules";
 import type { AccountEntry, AccountLedger, LedgerAccount, LedgerEntry, LedgerTransaction, Member, Order, OrderHistory } from "@/lib/types";
 import { DirectionBadge } from "./DirectionBadge";
-import { kstTime, shortTime, won } from "./format";
+import { kstShortTime, kstTime, won } from "./format";
 import { DepositChargeForm, HistoryForm, ReverseForm } from "./forms";
 import { StatusBadge } from "./StatusBadge";
 
 // 카드 클릭 시 상세 모달 본문. 보드가 이미 받은 데이터(칸마다 최근 100건)로 그린다.
 // 예외: 계정 모달의 잔액·계정별 원장, 주문·이력 모달의 원장 거래는 열 때 server action 으로 불러온다.
 // 불러온 거래는 onLoaded 로 보드에 알려, 최근 100건 밖이어도 눌러서 열 수 있게 한다.
-
-/** "2026-12-11T01:18:22.123456" 또는 "...Z" → "2026-12-11 01:18:22" (서버 시각 그대로, 모두 UTC) */
-function fullTime(value: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/.exec(value);
-  return m ? `${m[1]} ${m[2]}` : value;
-}
 
 function Rows({ children }: { children: React.ReactNode }) {
   return <dl className="grid grid-cols-[7.5rem_1fr] border-[3px] border-nb-ink text-sm">{children}</dl>;
@@ -134,7 +128,7 @@ function Timeline({
               {h.fromStatus ? <StatusBadge status={h.fromStatus} /> : <span className="text-xs font-bold">NEW</span>}
               <span aria-label="에서">→</span>
               <StatusBadge status={h.toStatus} />
-              <span className="ml-auto font-mono text-xs text-nb-ink/60">{fullTime(h.createdAt)}</span>
+              <span className="ml-auto font-mono text-xs text-nb-ink/60">{kstTime(h.createdAt)}</span>
             </div>
             <p className="mt-1 font-semibold">
               by {emailOf(h.changedBy)}
@@ -218,10 +212,10 @@ export function MemberDetail({
           <MemberDeposit key={depositVersion} memberId={member.id} onOpenAccount={onOpenAccount} />
         </Row>
         <Row label="created_at" mono>
-          {fullTime(member.createdAt)}
+          {kstTime(member.createdAt)}
         </Row>
         <Row label="updated_at" mono>
-          {fullTime(member.updatedAt)}
+          {kstTime(member.updatedAt)}
         </Row>
       </Rows>
       <section aria-labelledby="member-deposit-charge" className="mt-5 border-[3px] border-nb-ink bg-nb-bg p-4">
@@ -324,10 +318,10 @@ export function OrderDetail({
           {won(order.amount)}
         </Row>
         <Row label="created_at" mono>
-          {fullTime(order.createdAt)}
+          {kstTime(order.createdAt)}
         </Row>
         <Row label="updated_at" mono>
-          {fullTime(order.updatedAt)}
+          {kstTime(order.updatedAt)}
         </Row>
       </Rows>
       <section aria-labelledby="order-status-change" className="mt-5 border-[3px] border-nb-ink bg-nb-bg p-4">
@@ -557,10 +551,10 @@ export function TransactionDetail({
           {tx.referenceId}
         </Row>
         <Row label="effective_at" mono>
-          {fullTime(tx.effectiveAt)} <span className="text-xs text-nb-ink/60">({kstTime(tx.effectiveAt)})</span>
+          {kstTime(tx.effectiveAt)}
         </Row>
         <Row label="recorded_at" mono>
-          {fullTime(tx.recordedAt)}
+          {kstTime(tx.recordedAt)}
         </Row>
         {tx.memo && <Row label="memo">{tx.memo}</Row>}
         {tx.reversalOf !== null && <Row label="reversal_of">{txLink(tx.reversalOf, original !== undefined)}</Row>}
@@ -599,7 +593,7 @@ export function TransactionDetail({
               {history.fromStatus && <StatusBadge status={history.fromStatus} />}
               <span aria-label="에서">→</span>
               <StatusBadge status={history.toStatus} />
-              <span className="ml-auto font-mono text-xs text-nb-ink/60">{fullTime(history.createdAt)}</span>
+              <span className="ml-auto font-mono text-xs text-nb-ink/60">{kstTime(history.createdAt)}</span>
             </button>
           </li>
         )}
@@ -662,7 +656,7 @@ export function EntryDetail({
           {won(entry.amount)}
         </Row>
         <Row label="created_at" mono>
-          {fullTime(entry.createdAt)}
+          {kstTime(entry.createdAt)}
         </Row>
       </Rows>
       <SectionTitle>원장 거래</SectionTitle>
@@ -724,7 +718,7 @@ export function HistoryDetail({
         </Row>
         <Row label="reason">{history.reason ?? <span className="text-nb-ink/60">없음</span>}</Row>
         <Row label="created_at" mono>
-          {fullTime(history.createdAt)}
+          {kstTime(history.createdAt)}
         </Row>
       </Rows>
       <SectionTitle>주문</SectionTitle>
@@ -817,7 +811,7 @@ export function AccountDetail({
           <span className="text-base font-bold">{won(account.balance)}</span>
         </Row>
         <Row label="마지막 전기" mono>
-          {fullTime(account.updatedAt)}
+          {kstTime(account.updatedAt)}
         </Row>
       </Rows>
 
@@ -855,7 +849,7 @@ export function AccountDetail({
               const orderNo = idOf(e.referenceId, "order");
               return (
                 <tr key={e.entryId} className="border-b-2 border-nb-ink">
-                  <td className="py-1.5 font-mono text-xs whitespace-nowrap">{shortTime(e.effectiveAt)}</td>
+                  <td className="py-1.5 font-mono text-xs whitespace-nowrap">{kstShortTime(e.effectiveAt)}</td>
                   <td className="py-1.5">
                     {isKnownTransaction(e.transactionId) ? (
                       <button
