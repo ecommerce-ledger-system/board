@@ -8,14 +8,16 @@ import {
   createOrder,
   getAccountLedger,
   getAdjustingEntries,
-  getAdjustmentReversals,
+  getReversals,
   getMemberAccount,
+  getSettlements,
+  postSettlement,
   getTrialBalance,
   joinMember,
   postAdjustingEntry,
   reverseTransaction,
 } from "@/lib/backend";
-import { ADJUSTMENT_TYPES, eventLabel } from "@/lib/ledger-labels";
+import { ADJUSTMENT_TYPES, eventLabel, SETTLEMENT_METHODS } from "@/lib/ledger-labels";
 import { STATUS_LABEL } from "@/lib/order-rules";
 import type { AccountLedger, ActionState, LedgerAccount, LedgerTransaction, OrderStatus } from "@/lib/types";
 
@@ -167,7 +169,7 @@ export async function loadAdjustments(): Promise<
   try {
     const [entries, reversals, accounts] = await Promise.all([
       getAdjustingEntries(),
-      getAdjustmentReversals(),
+      getReversals(),
       getTrialBalance(true),
     ]);
     const adjustingIds = new Set(entries.content.map((t) => t.transactionId));
@@ -227,6 +229,51 @@ export async function reverseLedgerTransaction(prev: ActionState, form: FormData
   try {
     const reversal = await reverseTransaction(transactionId, effectiveAt, memo);
     return done(prev, `거래 #${transactionId} 역분개 → #${reversal.transactionId} (${eventLabel(reversal.eventType)})`);
+  } catch (e) {
+    return fail(prev, errorMessage(e));
+  }
+}
+
+/** PG 정산 입금 모달: 최근 정산 입금과 결제수단별 미수금 잔액 */
+export async function loadSettlements(): Promise<
+  | { ok: true; settlements: LedgerTransaction[]; reversedBy: Record<number, number>; receivables: Record<string, number> }
+  | { ok: false; message: string }
+> {
+  try {
+    const [settlements, reversals, accounts] = await Promise.all([getSettlements(), getReversals(), getTrialBalance(true)]);
+    // 정산 입금 id → 그 역분개 id (최근 역분개 100건 안에서)
+    const reversedBy = Object.fromEntries(
+      reversals.content.filter((r) => r.reversalOf !== null).map((r) => [r.reversalOf as number, r.transactionId]),
+    );
+    const receivables = Object.fromEntries(
+      SETTLEMENT_METHODS.map((m) => [m.value, accounts.find((a) => a.accountCode === m.code)?.balance ?? 0]),
+    );
+    settlements.sort((a, b) => b.effectiveAt.localeCompare(a.effectiveAt) || b.transactionId - a.transactionId);
+    return { ok: true, settlements, reversedBy, receivables };
+  } catch (e) {
+    return { ok: false, message: errorMessage(e) };
+  }
+}
+
+/** PG 정산 입금 기록 (backend *_SETTLEMENT_RECEIVED). requestId 가 같으면 한 번만 기록된다 */
+export async function recordSettlement(prev: ActionState, form: FormData): Promise<ActionState> {
+  const payMethod = text(form, "payMethod");
+  const paidOn = text(form, "paidOn");
+  const amount = positiveInt(form, "amount");
+  const fee = nonNegativeInt(form, "fee");
+  const memo = text(form, "memo");
+  const requestId = text(form, "requestId");
+  const method = SETTLEMENT_METHODS.find((m) => m.value === payMethod);
+  if (!method) return fail(prev, "결제수단을 고르세요.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) return fail(prev, "결제일을 고르세요.");
+  if (!amount) return fail(prev, "정산 대상 금액은 1원 이상이어야 합니다.");
+  if (fee === null) return fail(prev, "수수료는 0원 이상이어야 합니다.");
+  if (fee > amount) return fail(prev, "수수료가 정산 대상 금액보다 클 수 없습니다.");
+  if (memo.length > 200) return fail(prev, "메모는 200자까지 쓸 수 있어요.");
+  if (!/^[0-9a-f-]{36}$/.test(requestId)) return fail(prev, "요청 id 가 올바르지 않습니다. 모달을 다시 열어 주세요.");
+  try {
+    await postSettlement(method.value, paidOn, amount, fee, memo, requestId);
+    return done(prev, `${method.label} 정산 입금 ${(amount - fee).toLocaleString()}원 기록 (수수료 ${fee.toLocaleString()}원)`);
   } catch (e) {
     return fail(prev, errorMessage(e));
   }

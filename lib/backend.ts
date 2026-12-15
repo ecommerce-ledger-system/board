@@ -125,8 +125,8 @@ export function getAdjustingEntries() {
   return call<Page<LedgerTransaction>>("/api/v1/ledger/transactions?eventType=ADJUSTING_ENTRY&page=0&size=100");
 }
 
-/** 결산 정리 분개와 그 역분개(자동 역분개 포함). 역분개는 referenceId 가 원 거래와 같다 (최신순, 최대 100건) */
-export function getAdjustmentReversals() {
+/** 최근 역분개 (최신순, 최대 100건). reversalOf 로 원 거래를 찾는다 */
+export function getReversals() {
   return call<Page<LedgerTransaction>>("/api/v1/ledger/transactions?eventType=REVERSAL&page=0&size=100");
 }
 
@@ -162,6 +162,16 @@ export const SETTLEMENT_EVENT: Record<string, string> = {
   BANK_TRANSFER: "BANK_TRANSFER_SETTLEMENT_RECEIVED",
   MOBILE: "MOBILE_SETTLEMENT_RECEIVED",
 };
+
+/** 최근 PG 정산 입금 (결제수단별 최신 20건씩) */
+export async function getSettlements(): Promise<LedgerTransaction[]> {
+  const pages = await Promise.all(
+    Object.values(SETTLEMENT_EVENT).map((eventType) =>
+      call<Page<LedgerTransaction>>(`/api/v1/ledger/transactions?eventType=${eventType}&page=0&size=20`),
+    ),
+  );
+  return pages.flatMap((p) => p.content);
+}
 
 /**
  * PG 정산 입금 기록: 결제수단 미수금이 amount 만큼 줄고, 보통예금 amount - fee, 지급수수료 fee.

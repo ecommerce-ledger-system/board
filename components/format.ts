@@ -37,3 +37,9 @@ export function kstMonth(value: string): string | null {
   const p = Object.fromEntries(KST_PARTS.formatToParts(date).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}`;
 }
+
+/** Instant → 한국 시간 날짜 "2026-12-15" (date 입력칸 기본값용) */
+export function kstDate(value: Date): string {
+  const p = Object.fromEntries(KST_PARTS.formatToParts(value).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
